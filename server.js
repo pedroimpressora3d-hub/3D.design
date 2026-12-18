@@ -402,7 +402,11 @@ app.post('/api/quote/:token/respond', async (req, res) => {
          status = $3, quote_decided_at = NOW(), updated_at = NOW() WHERE id = $4`,
         [accepted ? 'accepted' : 'rejected', accepted ? choice : null, accepted ? 'Orçamento aceite' : 'Orçamento recusado', found.rows[0].id]
       );
+      const orderRow = found.rows[0];
+      const details = await db.query('SELECT customer_name, customer_email, project_name, quantity FROM orders WHERE id = $1', [orderRow.id]);
       await db.query('COMMIT');
+      try { await callApprovalScript({ action: 'send_status', customer: { name: details.rows[0].customer_name, email: details.rows[0].customer_email }, projectName: details.rows[0].project_name, quantity: details.rows[0].quantity, status: accepted ? 'Orçamento aceite' : 'Orçamento recusado', selectedOption: accepted ? orderRow.quote_options[choice] : null, notifyAdmin: accepted }); }
+      catch (mailError) { console.error('Decisão registada, mas email de notificação falhou:', mailError); }
       res.json({ success: true, message: accepted ? 'Proposta aceite com sucesso.' : 'Recusa registada com sucesso.' });
     } catch (error) { await db.query('ROLLBACK').catch(() => {}); throw error; }
     finally { db.release(); }
@@ -459,11 +463,14 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
     const status = String(req.body.status || '');
     if (!allowed.includes(status)) return res.status(400).json({ error: 'Estado inválido.' });
     const result = await pool.query(
-      'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status',
+      'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status, customer_name, customer_email, project_name, quantity',
       [status, req.params.id]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
-    res.json({ success: true, order: result.rows[0] });
+    let emailSent = false;
+    try { await callApprovalScript({ action: 'send_status', customer: { name: result.rows[0].customer_name, email: result.rows[0].customer_email }, projectName: result.rows[0].project_name, quantity: result.rows[0].quantity, status, notifyAdmin: ['Aprovado', 'Orçamento aceite'].includes(status) }); emailSent = true; }
+    catch (mailError) { console.error('Estado atualizado, mas email não enviado:', mailError); }
+    res.json({ success: true, emailSent, order: result.rows[0] });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Não foi possível atualizar o estado.' });
