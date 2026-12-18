@@ -9,6 +9,19 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 const API = 'https://api.meshy.ai/openapi/v2';
 
+// Protecção por palavra-passe (activa quando APP_PASSWORD está definida) para ninguém gastar os teus créditos Meshy.
+app.use((req, res, next) => {
+  const password = process.env.APP_PASSWORD;
+  if (!password || req.path === '/api/health') return next();
+  const header = req.headers.authorization || '';
+  const [scheme, encoded] = header.split(' ');
+  if (scheme === 'Basic' && encoded) {
+    const given = Buffer.from(encoded, 'base64').toString().split(':').slice(1).join(':');
+    if (given === password) return next();
+  }
+  res.set('WWW-Authenticate', 'Basic realm="3D.Design"').status(401).send('Autenticação necessária.');
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 function apiHeaders() {

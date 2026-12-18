@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: 3d-design
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: MESHY_API_KEY
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
