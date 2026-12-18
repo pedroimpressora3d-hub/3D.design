@@ -11,6 +11,9 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css" />
   <style>
+  .exhausted-notice{margin:0 0 18px;padding:16px 18px;border:1px solid #a66a35;border-radius:12px;background:rgba(166,106,53,.14);color:#ffe0bd}
+  .exhausted-notice strong{display:block;margin-bottom:5px;color:#ffd2a3}
+  .exhausted-notice p{margin:0;color:#f0d7c1;font-size:14px;line-height:1.5}
   .approval-form{margin-top:18px;padding:18px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(255,255,255,.035)}
   .approval-form h3{margin:0 0 6px}.approval-form p{color:#aaa;font-size:13px}
   .approval-form label{display:block;margin:13px 0;font-size:13px;color:#ccc}
@@ -103,6 +106,11 @@
       </section>
 
       <section class="workspace hidden" id="workspace">
+
+        <div class="exhausted-notice hidden" id="exhaustedNotice" role="status" aria-live="polite">
+          <strong>As tuas tentativas foram utilizadas.</strong>
+          <p>Já não tens gerações disponíveis neste código. Contacta a 3D.Design para pedir mais tentativas.</p>
+        </div>
 
         <div class="panel controls">
           <div class="panel-heading">
