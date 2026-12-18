@@ -344,8 +344,8 @@ function renderOrders() {
   for (const order of filtered) {
     const row = document.createElement('tr');
     const created = new Date(order.created_at).toLocaleString('pt-PT');
-    const deadline = new Date(String(order.deadline).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT');
-    const values = [created, order.customer_name, order.customer_phone, order.project_name, order.code_label || '—', deadline];
+    const deadline = order.deadline ? new Date(String(order.deadline).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT') : '—';
+    const values = [created, order.legacy ? 'Dados por completar' : (order.customer_name || '—'), order.customer_phone || '—', order.project_name, order.code_label || '—', deadline];
     for (const value of values) {
       const cell = document.createElement('td');
       cell.textContent = value || '—';
@@ -353,6 +353,9 @@ function renderOrders() {
     }
 
     const statusCell = document.createElement('td');
+    if (order.legacy) {
+      statusCell.textContent = 'Dados por completar';
+    } else {
     const select = document.createElement('select');
     select.style.width = 'auto';
     select.style.minWidth = '125px';
@@ -382,6 +385,7 @@ function renderOrders() {
       }
     });
     statusCell.appendChild(select);
+    }
     row.appendChild(statusCell);
 
     const filesCell = document.createElement('td');
@@ -410,11 +414,11 @@ function renderOrders() {
       detailCell.style.whiteSpace = 'normal';
       detailCell.style.background = '#15171c';
       const heading = document.createElement('strong');
-      heading.textContent = 'Dados completos do pedido';
+      heading.textContent = order.legacy ? 'Registo antigo — dados por completar' : 'Dados completos do pedido';
       detailCell.appendChild(heading);
       const lines = [
-        'Email: ' + (order.customer_email || '—'),
-        'Telefone: ' + (order.customer_phone || '—'),
+        'Email: ' + (order.customer_email || 'Por preencher'),
+        'Telefone: ' + (order.customer_phone || 'Por preencher'),
         'Observações: ' + (order.customer_notes || 'Sem observações'),
         'ID do modelo: ' + (order.task_id || '—'),
         'Prazo de entrega: ' + deadline
