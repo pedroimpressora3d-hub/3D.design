@@ -800,6 +800,21 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     if (!customer.name || !customer.phone || !customer.email || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email e data limite de entrega.' });
     }
+    const deadlineMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(customer.deadline);
+    const deadlineDate = deadlineMatch ? new Date(Date.UTC(Number(deadlineMatch[1]), Number(deadlineMatch[2]) - 1, Number(deadlineMatch[3]))) : null;
+    const validDeadline = deadlineDate &&
+      deadlineDate.getUTCFullYear() === Number(deadlineMatch[1]) &&
+      deadlineDate.getUTCMonth() === Number(deadlineMatch[2]) - 1 &&
+      deadlineDate.getUTCDate() === Number(deadlineMatch[3]);
+    const lisbonToday = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+    if (!validDeadline) {
+      return res.status(400).json({ error: 'Indica uma data limite de entrega válida.' });
+    }
+    if (customer.deadline < lisbonToday) {
+      return res.status(400).json({ error: 'A data limite de entrega não pode ser anterior à data de hoje.' });
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
       return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
     }
