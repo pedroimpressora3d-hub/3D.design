@@ -168,6 +168,13 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ALTER COLUMN customer_email DROP NOT NULL`);
   await pool.query(`ALTER TABLE orders ALTER COLUMN deadline DROP NOT NULL`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS legacy BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_options JSONB`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_token_hash TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_selected_option INTEGER`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decided_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar'))`);
   await pool.query(`
@@ -274,7 +281,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
     const result = await pool.query(`
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
-             deadline, status, drive_url, created_at, legacy
+             deadline, status, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at
       FROM orders
       ORDER BY created_at DESC
     `);
@@ -282,6 +289,118 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Não foi possível consultar as encomendas.' });
+  }
+});
+
+// ADMIN: enviar três propostas de orçamento por email
+app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
+  try {
+    if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) {
+      return res.status(503).json({ error: 'O serviço de email não está configurado.' });
+    }
+    const orderResult = await pool.query(
+      'SELECT id, customer_name, customer_email, project_name, quote_decision FROM orders WHERE id = $1 AND legacy = FALSE',
+      [req.params.id]
+    );
+    if (!orderResult.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    const order = orderResult.rows[0];
+    if (!order.customer_email) return res.status(400).json({ error: 'A encomenda não tem email de cliente.' });
+    if (order.quote_decision) return res.status(409).json({ error: 'Este orçamento já teve uma resposta. Não pode ser reenviado.' });
+
+    const options = Array.isArray(req.body.options) ? req.body.options : [];
+    if (options.length !== 3) return res.status(400).json({ error: 'Preenche as três opções de orçamento.' });
+    const cleanOptions = options.map((o, i) => ({
+      title: String(o.title || '').trim().slice(0, 80),
+      description: String(o.description || '').trim().slice(0, 500),
+      price: Number(o.price)
+    }));
+    if (cleanOptions.some(o => !o.title || !Number.isFinite(o.price) || o.price < 0 || !/^\d+(\.\d{1,2})?$/.test(String(o.price)))) {
+      return res.status(400).json({ error: 'Cada opção precisa de nome e preço válido em euros.' });
+    }
+
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const baseUrl = (process.env.PUBLIC_APP_URL || 'https://threed-design-9ymj.onrender.com').replace(/\/$/, '');
+    const responseUrl = baseUrl + '/quote.html?token=' + encodeURIComponent(token);
+
+    const mailResponse = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'send_quote',
+        secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
+        customer: { name: order.customer_name, email: order.customer_email },
+        projectName: order.project_name,
+        options: cleanOptions,
+        responseUrl
+      }),
+      redirect: 'follow'
+    });
+    const mailText = await mailResponse.text();
+    let mailResult;
+    try { mailResult = JSON.parse(mailText); } catch { throw new Error('Resposta inesperada do serviço de email.'); }
+    if (!mailResponse.ok || !mailResult.success) throw new Error(mailResult.error || 'Não foi possível enviar o orçamento.');
+
+    await pool.query(
+      `UPDATE orders SET quote_options = $1::jsonb, quote_token_hash = $2,
+       quote_decision = NULL, quote_selected_option = NULL, quote_decided_at = NULL,
+       updated_at = NOW() WHERE id = $3`,
+      [JSON.stringify(cleanOptions), tokenHash, req.params.id]
+    );
+    res.json({ success: true, message: 'Orçamento enviado ao cliente.' });
+  } catch (error) {
+    console.error('Erro ao enviar orçamento:', error);
+    res.status(500).json({ error: error.message || 'Não foi possível enviar o orçamento.' });
+  }
+});
+
+// CLIENTE: consultar orçamento através do link privado
+app.get('/api/quote/:token', async (req, res) => {
+  try {
+    const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
+    const result = await pool.query(
+      `SELECT project_name, customer_name, quote_options, quote_decision, quote_selected_option
+       FROM orders WHERE quote_token_hash = $1`,
+      [hash]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Link de orçamento inválido ou expirado.' });
+    res.json({ quote: result.rows[0] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível consultar o orçamento.' });
+  }
+});
+
+// CLIENTE: registar decisão, apenas uma vez
+app.post('/api/quote/:token/respond', async (req, res) => {
+  try {
+    const choice = req.body.choice === 'reject' ? 'reject' : Number(req.body.choice);
+    if (!(choice === 'reject' || (Number.isInteger(choice) && choice >= 0 && choice <= 2))) {
+      return res.status(400).json({ error: 'Escolha inválida.' });
+    }
+    const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      const found = await db.query('SELECT id, quote_options, quote_decision FROM orders WHERE quote_token_hash = $1 FOR UPDATE', [hash]);
+      if (!found.rowCount) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Link inválido.' }); }
+      if (found.rows[0].quote_decision) { await db.query('ROLLBACK'); return res.status(409).json({ error: 'Já foi registada uma resposta a este orçamento.' }); }
+      if (choice !== 'reject' && (!Array.isArray(found.rows[0].quote_options) || !found.rows[0].quote_options[choice])) {
+        await db.query('ROLLBACK'); return res.status(400).json({ error: 'Opção indisponível.' });
+      }
+      const accepted = choice !== 'reject';
+      await db.query(
+        `UPDATE orders SET quote_decision = $1, quote_selected_option = $2,
+         status = $3, quote_decided_at = NOW(), updated_at = NOW() WHERE id = $4`,
+        [accepted ? 'accepted' : 'rejected', accepted ? choice : null, accepted ? 'Orçamento aceite' : 'Orçamento recusado', found.rows[0].id]
+      );
+      await db.query('COMMIT');
+      res.json({ success: true, message: accepted ? 'Proposta aceite com sucesso.' : 'Recusa registada com sucesso.' });
+    } catch (error) { await db.query('ROLLBACK').catch(() => {}); throw error; }
+    finally { db.release(); }
+  } catch (error) {
+    console.error('Erro ao registar resposta ao orçamento:', error);
+    res.status(500).json({ error: error.message || 'Não foi possível registar a resposta.' });
   }
 });
 
@@ -328,7 +447,7 @@ app.delete('/api/admin/codes/:id', requireAdmin, async (req, res) => {
 // ADMIN: atualizar estado de uma encomenda
 app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
   try {
-    const allowed = ['Pendente', 'Em análise', 'Aprovado', 'Concluído'];
+    const allowed = ['Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado'];
     const status = String(req.body.status || '');
     if (!allowed.includes(status)) return res.status(400).json({ error: 'Estado inválido.' });
     const result = await pool.query(
