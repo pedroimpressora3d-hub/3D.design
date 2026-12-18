@@ -111,6 +111,30 @@
       </div>
       <div class="message" id="tableMessage"></div>
     </div>
+
+    <div class="panel">
+      <h2>Histórico de encomendas</h2>
+      <p>Consulta os pedidos recebidos e atualiza o respetivo estado.</p>
+      <button id="refreshOrdersButton">Atualizar encomendas</button>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Cliente</th>
+              <th>Contacto</th>
+              <th>Projeto</th>
+              <th>Código</th>
+              <th>Prazo</th>
+              <th>Estado</th>
+              <th>Ficheiros</th>
+            </tr>
+          </thead>
+          <tbody id="ordersTable"></tbody>
+        </table>
+      </div>
+      <div class="message" id="ordersMessage"></div>
+    </div>
   </section>
 </main>
 
@@ -156,6 +180,7 @@ $('loginButton').addEventListener('click', async () => {
     $('dashboard').classList.remove('hidden');
 
     await refreshClients();
+    await refreshOrders();
   } catch (error) {
     adminSecret = '';
     $('loginMessage').textContent = error.message;
@@ -274,7 +299,74 @@ $('copyButton').addEventListener('click', async () => {
   }
 });
 
+async function refreshOrders() {
+  $('ordersMessage').textContent = 'A carregar encomendas...';
+  try {
+    const data = await api('/api/admin/orders');
+    const body = $('ordersTable');
+    body.innerHTML = '';
+    for (const order of data.orders) {
+      const row = document.createElement('tr');
+      const created = new Date(order.created_at).toLocaleString('pt-PT');
+      const deadline = new Date(String(order.deadline).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT');
+      const values = [created, order.customer_name, order.customer_phone, order.project_name, order.code_label || '—', deadline];
+      for (const value of values) {
+        const cell = document.createElement('td');
+        cell.textContent = value || '—';
+        row.appendChild(cell);
+      }
+
+      const statusCell = document.createElement('td');
+      const select = document.createElement('select');
+      select.style.width = 'auto';
+      select.style.minWidth = '125px';
+      select.style.margin = '0';
+      for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído']) {
+        const option = document.createElement('option');
+        option.value = status;
+        option.textContent = status;
+        select.appendChild(option);
+      }
+      select.value = order.status;
+      select.addEventListener('change', async () => {
+        select.disabled = true;
+        try {
+          await api('/api/admin/orders/' + order.id + '/status', {
+            method: 'PATCH',
+            body: JSON.stringify({ status: select.value })
+          });
+        } catch (error) {
+          alert(error.message);
+          select.value = order.status;
+        } finally {
+          select.disabled = false;
+        }
+      });
+      statusCell.appendChild(select);
+      row.appendChild(statusCell);
+
+      const filesCell = document.createElement('td');
+      if (order.drive_url) {
+        const link = document.createElement('a');
+        link.href = order.drive_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Abrir Drive';
+        filesCell.appendChild(link);
+      } else {
+        filesCell.textContent = 'Enviado por email';
+      }
+      row.appendChild(filesCell);
+      body.appendChild(row);
+    }
+    $('ordersMessage').textContent = data.orders.length + ' encomenda(s) registada(s).';
+  } catch (error) {
+    $('ordersMessage').textContent = error.message;
+  }
+}
+
 $('refreshButton').addEventListener('click', refreshClients);
+$('refreshOrdersButton').addEventListener('click', refreshOrders);
 </script>
 </body>
 </html>
