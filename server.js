@@ -70,7 +70,7 @@ function verifyToken(token) {
   }
 }
 
-function requireClient(req, res, next) {
+async function requireClient(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const payload = verifyToken(token);
@@ -79,8 +79,22 @@ function requireClient(req, res, next) {
     return res.status(401).json({ error: 'Sessão inválida. Introduz novamente o código.' });
   }
 
-  req.clientId = payload.id;
-  next();
+  try {
+    const client = await pool.query(
+      'SELECT active FROM clients WHERE id = $1',
+      [payload.id]
+    );
+
+    if (!client.rowCount || !client.rows[0].active) {
+      return res.status(403).json({ error: 'Código desativado. Contacta a 3D.Design.' });
+    }
+
+    req.clientId = payload.id;
+    next();
+  } catch (error) {
+    console.error('Erro ao validar cliente:', error);
+    return res.status(500).json({ error: 'Não foi possível validar o acesso.' });
+  }
 }
 
 function requireAdmin(req, res, next) {
@@ -163,7 +177,7 @@ app.post('/api/access/check', async (req, res) => {
     });
 
     res.json({
-      valid: remaining > 0,
+      valid: true,
       remaining,
       limit: client.max_generations,
       token
@@ -390,7 +404,7 @@ app.get('/api/task/:id', requireClient, async (req, res) => {
       error: data.task_error?.message || null,
       output: data.output ? {
         thumbnail: data.output.thumbnail_url || null,
-        models: { glb: data.output.model_urls?.glb || null },
+        models: { glb: Boolean(data.output.model_urls?.glb) },
         faceCount: data.output.face_count || null
       } : null
     });
