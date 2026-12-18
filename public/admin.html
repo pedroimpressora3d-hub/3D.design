@@ -269,6 +269,19 @@ async function refreshClients() {
       });
       actionCell.appendChild(toggleButton);
 
+      const deleteCodeButton = document.createElement('button');
+      deleteCodeButton.textContent = 'Apagar';
+      deleteCodeButton.className = 'danger';
+      deleteCodeButton.style.marginLeft = '6px';
+      deleteCodeButton.addEventListener('click', async () => {
+        if (!confirm('Queres apagar definitivamente o código ' + (client.code_label || client.id) + '? Só será possível se não tiver encomendas associadas.')) return;
+        try {
+          await api('/api/admin/codes/' + client.id, { method: 'DELETE' });
+          await refreshClients();
+        } catch (error) { alert(error.message); }
+      });
+      actionCell.appendChild(deleteCodeButton);
+
       row.appendChild(actionCell);
       $('clientsTable').appendChild(row);
     }
@@ -433,6 +446,20 @@ function renderOrders() {
       detailsButton.textContent = 'Fechar';
     });
     detailsCell.appendChild(detailsButton);
+
+    const deleteOrderButton = document.createElement('button');
+    deleteOrderButton.textContent = 'Apagar';
+    deleteOrderButton.className = 'danger';
+    deleteOrderButton.style.marginLeft = '6px';
+    deleteOrderButton.addEventListener('click', async () => {
+      if (!confirm('Apagar definitivamente esta encomenda do histórico? Esta ação não pode ser anulada.')) return;
+      try {
+        await api('/api/admin/orders/' + order.id, { method: 'DELETE' });
+        await refreshOrders();
+      } catch (error) { alert(error.message); }
+    });
+    detailsCell.appendChild(deleteOrderButton);
+
     row.appendChild(detailsCell);
     body.appendChild(row);
   }
