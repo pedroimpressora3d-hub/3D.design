@@ -21,6 +21,17 @@ const fileSize = $("fileSize");
 const removeImage = $("removeImage");
 const generateButton = $("generate");
 const submitApprovalButton = $("submitApproval");
+const deadlineInput = $("deadline");
+
+function todayLocalISO() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+if (deadlineInput) deadlineInput.min = todayLocalISO();
 const approvalForm = $("approvalForm");
 const uploadStatus = $("uploadStatus");
 const uploadTitle = $("uploadTitle");
@@ -447,6 +458,11 @@ async function submitForApproval() {
   const deadline = $("deadline")?.value;
   if (!customerName || !customerPhone || !customerEmail || !deadline) {
     showMessage(notice, "Preenche nome, contacto, email e data limite de entrega.", true);
+    return;
+  }
+  if (deadline < todayLocalISO()) {
+    showMessage(notice, "A data limite de entrega não pode ser anterior à data de hoje.", true);
+    deadlineInput?.focus();
     return;
   }
   submitApprovalButton.disabled = true;
