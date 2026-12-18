@@ -9,9 +9,22 @@ const modelViewer = document.querySelector('#modelViewer');
 const progressCard = document.querySelector('#progressCard');
 const notice = document.querySelector('#notice');
 
+const accessPanel = document.querySelector('#accessPanel');
+const accessCodeInput = document.querySelector('#accessCode');
+const accessButton = document.querySelector('#accessButton');
+const accessMessage = document.querySelector('#accessMessage');
+const accessStatus = document.querySelector('#accessStatus');
+const workspace = document.querySelector('#workspace');
+
 let selectedFile = null;
 let previewUrl = null;
 let pollTimer = null;
+let clientCode = null;
+let remaining = 0;
+
+function showNotice(message) {
+  notice.textContent = message;
+}
 
 function formatBytes(bytes) {
   return bytes < 1024 * 1024
@@ -19,12 +32,80 @@ function formatBytes(bytes) {
     : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function showNotice(message) {
-  notice.textContent = message;
+function updateRemaining(value) {
+  remaining = value;
+
+  accessStatus.textContent =
+    `Gerações disponíveis: ${remaining} de 2`;
+
+  accessStatus.classList.remove('hidden');
+
+  if (remaining <= 0) {
+    generate.disabled = true;
+    showNotice(
+      'Atingiste o limite de 2 gerações. Contacta a 3D.Design para solicitar mais gerações.'
+    );
+  }
 }
 
+// Entrar com código de cliente
+async function checkAccess() {
+  const code = accessCodeInput.value.trim();
+
+  if (!code) {
+    accessMessage.textContent = 'Introduz o teu código de acesso.';
+    return;
+  }
+
+  accessButton.disabled = true;
+  accessMessage.textContent = 'A verificar código...';
+
+  try {
+    const response = await fetch('/api/access/check', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ code })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Código inválido.');
+    }
+
+    clientCode = code;
+    accessPanel.classList.add('hidden');
+    workspace.classList.remove('hidden');
+
+    updateRemaining(data.remaining);
+
+    if (data.remaining > 0) {
+      showNotice('Código validado. Podes começar a criar o teu modelo 3D.');
+    }
+
+  } catch (error) {
+    accessMessage.textContent = error.message;
+  } finally {
+    accessButton.disabled = false;
+  }
+}
+
+accessButton.addEventListener('click', checkAccess);
+
+accessCodeInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter') checkAccess();
+});
+
+// Selecionar imagem
 function setFile(file) {
   if (!file) return;
+
+  if (remaining <= 0 || !clientCode) {
+    showNotice('Não tens gerações disponíveis.');
+    return;
+  }
 
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     showNotice('Formato não suportado. Escolhe JPG, PNG ou WEBP.');
@@ -51,10 +132,12 @@ function setFile(file) {
 
   generate.disabled = false;
 
-  showNotice('Imagem carregada. Confirma as definições e inicia a geração.');
+  showNotice('Imagem carregada. Podes iniciar a geração.');
 }
 
-input.addEventListener('change', e => setFile(e.target.files[0]));
+input.addEventListener('change', event => {
+  setFile(event.target.files[0]);
+});
 
 document.querySelector('#removeImage').addEventListener('click', () => {
   selectedFile = null;
@@ -72,23 +155,24 @@ document.querySelector('#removeImage').addEventListener('click', () => {
 });
 
 for (const event of ['dragenter', 'dragover']) {
-  dropzone.addEventListener(event, e => {
-    e.preventDefault();
+  dropzone.addEventListener(event, eventObject => {
+    eventObject.preventDefault();
     dropzone.classList.add('drag');
   });
 }
 
 for (const event of ['dragleave', 'drop']) {
-  dropzone.addEventListener(event, e => {
-    e.preventDefault();
+  dropzone.addEventListener(event, eventObject => {
+    eventObject.preventDefault();
     dropzone.classList.remove('drag');
   });
 }
 
-dropzone.addEventListener('drop', e => {
-  setFile(e.dataTransfer.files[0]);
+dropzone.addEventListener('drop', event => {
+  setFile(event.dataTransfer.files[0]);
 });
 
+// Barra de progresso
 function setProgress(title, message, value) {
   viewerEmpty.classList.add('hidden');
   modelViewer.classList.add('hidden');
@@ -99,34 +183,14 @@ function setProgress(title, message, value) {
   document.querySelector('#progressBar').style.width = `${value}%`;
 }
 
-// Criar endereços de download através do nosso servidor
-function showDownloads(taskId, models) {
-  const formats = [
-    ['stl', 'STL'],
-    ['obj', 'OBJ'],
-    ['glb', 'GLB']
-  ];
-
-  document.querySelector('#downloads').innerHTML = formats.map(([key, label]) => {
-    if (!models?.[key]) {
-      return `<span class="download-disabled">${label}</span>`;
-    }
-
-    const url = `/api/task/${encodeURIComponent(taskId)}/model/${key}`;
-
-    return `
-      <a href="${url}" download="modelo-3d.${key}">
-        ${label} ↓
-      </a>
-    `;
-  }).join('');
-}
-
 // Consultar geração
 async function pollTask(taskId) {
   const started = Date.now();
+  let finished = false;
 
-  const poll = async () => {
+  async function poll() {
+    if (finished) return;
+
     try {
       const response = await fetch(
         `/api/task/${encodeURIComponent(taskId)}`
@@ -144,12 +208,12 @@ async function pollTask(taskId) {
         Math.min(92, 12 + elapsed * 1.2);
 
       if (task.status === 'SUCCEEDED') {
+        finished = true;
         clearInterval(pollTimer);
 
         progressCard.classList.add('hidden');
 
         if (task.output?.models?.glb) {
-          // IMPORTANTE: carregar o modelo através do nosso servidor
           modelViewer.src =
             `/api/task/${encodeURIComponent(taskId)}/model/glb`;
 
@@ -159,21 +223,19 @@ async function pollTask(taskId) {
           viewerEmpty.classList.remove('hidden');
         }
 
-        showDownloads(taskId, task.output?.models || {});
-
         document.querySelector('#resultName').textContent =
           'Modelo concluído';
 
         document.querySelector('#resultMeta').textContent =
-          `${task.output?.faceCount
-            ? task.output.faceCount.toLocaleString('pt-PT') + ' faces · '
-            : ''}GLB · STL · OBJ`;
+          task.output?.faceCount
+            ? `${task.output.faceCount.toLocaleString('pt-PT')} faces`
+            : 'Pré-visualização 3D';
 
         showNotice(
-          'Modelo gerado. Verifica escala, base, espessuras e malha no Bambu Studio antes de imprimir.'
+          'Modelo gerado com sucesso! Podes rodar e observar o teu modelo em 3D.'
         );
 
-        generate.disabled = !selectedFile;
+        generate.disabled = remaining <= 0 || !selectedFile;
         generate.innerHTML =
           '<span>✦</span> Gerar novo modelo <span class="arrow">→</span>';
 
@@ -181,16 +243,17 @@ async function pollTask(taskId) {
         task.status === 'FAILED' ||
         task.status === 'CANCELED'
       ) {
+        finished = true;
         clearInterval(pollTimer);
 
         progressCard.classList.add('hidden');
         viewerEmpty.classList.remove('hidden');
 
         showNotice(
-          task.error || 'A geração falhou. Tenta novamente com outra imagem.'
+          task.error || 'A geração falhou. Contacta a 3D.Design.'
         );
 
-        generate.disabled = !selectedFile;
+        generate.disabled = remaining <= 0 || !selectedFile;
         generate.innerHTML =
           '<span>✦</span> Tentar novamente <span class="arrow">→</span>';
 
@@ -203,6 +266,7 @@ async function pollTask(taskId) {
       }
 
     } catch (error) {
+      finished = true;
       clearInterval(pollTimer);
 
       progressCard.classList.add('hidden');
@@ -210,20 +274,22 @@ async function pollTask(taskId) {
 
       showNotice(error.message);
 
-      generate.disabled = !selectedFile;
+      generate.disabled = remaining <= 0 || !selectedFile;
       generate.innerHTML =
         '<span>✦</span> Tentar novamente <span class="arrow">→</span>';
     }
-  };
+  }
 
   await poll();
 
-  pollTimer = setInterval(poll, 5000);
+  if (!finished) {
+    pollTimer = setInterval(poll, 5000);
+  }
 }
 
 // Iniciar geração
 generate.addEventListener('click', async () => {
-  if (!selectedFile) return;
+  if (!selectedFile || !clientCode || remaining <= 0) return;
 
   clearInterval(pollTimer);
 
@@ -245,6 +311,7 @@ generate.addEventListener('click', async () => {
   const form = new FormData();
 
   form.append('image', selectedFile);
+  form.append('code', clientCode);
   form.append('quality', document.querySelector('#quality').value);
   form.append(
     'texture',
@@ -260,10 +327,10 @@ generate.addEventListener('click', async () => {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || 'Não foi possível iniciar a geração.'
-      );
+      throw new Error(data.error || 'Não foi possível iniciar a geração.');
     }
+
+    updateRemaining(Math.max(0, remaining - 1));
 
     showNotice('Pedido enviado. A geração pode demorar alguns minutos.');
 
@@ -277,20 +344,18 @@ generate.addEventListener('click', async () => {
 
     showNotice(error.message);
 
-    generate.disabled = !selectedFile;
+    generate.disabled = remaining <= 0 || !selectedFile;
     generate.innerHTML =
       '<span>✦</span> Tentar novamente <span class="arrow">→</span>';
   }
 });
 
-// Verificar configuração do servidor
+// Verificar ligação ao servidor
 fetch('/api/health')
-  .then(r => r.json())
+  .then(response => response.json())
   .then(data => {
     if (!data.configured) {
-      showNotice(
-        'Configuração necessária: adiciona a tua chave Meshy ao servidor.'
-      );
+      showNotice('O servidor ainda não está configurado.');
     }
   })
   .catch(() => {
