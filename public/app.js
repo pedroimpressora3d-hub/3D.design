@@ -453,6 +453,7 @@ async function submitForApproval() {
   formData.append("customerEmail", customerEmail);
   formData.append("customerNotes", $("customerNotes")?.value.trim() || "");
   formData.append("deadline", deadline);
+  formData.append("quantity", $("quantity")?.value || "1");
   try {
     const response = await fetch(`/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`, {
       method: "POST", headers: authHeaders(), body: formData
