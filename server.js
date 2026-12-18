@@ -320,7 +320,7 @@ app.post('/api/generate', requireClient, upload.single('image'), async (req, res
       image_url: dataUri,
       ai_model: req.body.quality === 'clean' ? 'meshy-t2.5' : 'meshy-7.5',
       should_texture: req.body.texture !== 'false',
-      target_formats: ['glb'],
+      target_formats: ['glb', 'stl'],
       image_enhancement: true,
       auto_size: true,
       origin_at: 'bottom'
@@ -456,6 +456,126 @@ app.get('/api/task/:id/model/glb', requireClient, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Erro ao carregar modelo.' });
+  }
+});
+
+
+// CLIENTE: enviar projeto aprovado para o Google Drive
+app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'), async (req, res) => {
+  try {
+    if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) {
+      return res.status(503).json({ error: 'O envio para aprovação ainda não está configurado.' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: 'A imagem original não foi enviada. Seleciona novamente a imagem.' });
+    }
+
+    const ownership = await pool.query(
+      'SELECT 1 FROM client_tasks WHERE client_id = $1 AND task_id = $2',
+      [req.clientId, req.params.id]
+    );
+
+    if (!ownership.rowCount) {
+      return res.status(404).json({ error: 'Tarefa não encontrada.' });
+    }
+
+    const taskResponse = await fetch(
+      `${API}/tasks/${encodeURIComponent(req.params.id)}`,
+      { headers: apiHeaders() }
+    );
+    const task = await taskResponse.json().catch(() => ({}));
+
+    if (!taskResponse.ok) {
+      return res.status(taskResponse.status).json({ error: task.message || 'Não foi possível consultar o modelo.' });
+    }
+
+    if (!['SUCCEEDED', 'SUCCESS'].includes(String(task.status || '').toUpperCase())) {
+      return res.status(409).json({ error: 'O modelo ainda não está concluído.' });
+    }
+
+    const urls = task.output?.model_urls || {};
+    if (!urls.stl || !urls.glb) {
+      return res.status(409).json({ error: 'Os ficheiros STL e GLB ainda não estão disponíveis. Tenta novamente mais tarde.' });
+    }
+
+    const downloadFile = async (url, label) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return buffer;
+    };
+
+    const [stlBuffer, glbBuffer] = await Promise.all([
+      downloadFile(urls.stl, 'STL'),
+      downloadFile(urls.glb, 'GLB')
+    ]);
+
+    const imageBuffer = req.file.buffer;
+    const totalBytes = stlBuffer.length + glbBuffer.length + imageBuffer.length;
+
+    // Apps Script aceita pedidos URL Fetch até 50 MB; reservar margem para Base64 e JSON.
+    if (totalBytes > 30 * 1024 * 1024) {
+      return res.status(413).json({
+        error: 'Os ficheiros deste modelo são demasiado grandes para o envio automático (limite conjunto de 30 MB). Contacta a 3D.Design.'
+      });
+    }
+
+    const safeName = (name) => String(name || 'imagem')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 100);
+
+    const payload = {
+      secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
+      clientId: String(req.clientId),
+      projectName: safeName(req.body.projectName || 'Modelo 3D'),
+      taskId: req.params.id,
+      createdAt: new Date().toISOString(),
+      files: [
+        {
+          name: 'modelo.stl',
+          mimeType: 'model/stl',
+          base64: stlBuffer.toString('base64')
+        },
+        {
+          name: 'modelo.glb',
+          mimeType: 'model/gltf-binary',
+          base64: glbBuffer.toString('base64')
+        },
+        {
+          name: safeName(req.file.originalname),
+          mimeType: req.file.mimetype,
+          base64: imageBuffer.toString('base64')
+        }
+      ]
+    };
+
+    const driveResponse = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      redirect: 'follow'
+    });
+
+    const responseText = await driveResponse.text();
+    let result;
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      throw new Error('O Google Drive devolveu uma resposta inesperada. Confirma a implementação do Apps Script.');
+    }
+
+    if (!driveResponse.ok || !result.success) {
+      throw new Error(result.error || 'Não foi possível guardar o projeto no Google Drive.');
+    }
+
+    res.json({
+      success: true,
+      message: 'Projeto enviado para aprovação com sucesso.'
+    });
+  } catch (error) {
+    console.error('Erro no envio para aprovação:', error);
+    res.status(500).json({ error: error.message || 'Não foi possível enviar o projeto para aprovação.' });
   }
 });
 
