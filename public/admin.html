@@ -99,7 +99,6 @@
           <thead>
             <tr>
               <th>Código</th>
-              <th>Código</th>
               <th>ID</th>
               <th>Utilizações</th>
               <th>Limite</th>
@@ -192,29 +191,40 @@ async function refreshClients() {
 
       const actionCell = document.createElement('td');
 
-      if (client.active) {
-        const button = document.createElement('button');
-        button.textContent = 'Desativar';
-        button.className = 'danger';
+      const addButton = document.createElement('button');
+      addButton.textContent = '+ Tentativas';
+      addButton.addEventListener('click', async () => {
+        const answer = prompt('Quantas tentativas queres adicionar a este código?', '1');
+        if (answer === null) return;
+        const amount = Number(answer);
+        if (!Number.isInteger(amount) || amount < 1 || amount > 100) {
+          alert('Introduz um número inteiro entre 1 e 100.');
+          return;
+        }
+        try {
+          await api('/api/admin/codes/' + client.id + '/add-attempts', {
+            method: 'POST',
+            body: JSON.stringify({ amount })
+          });
+          await refreshClients();
+        } catch (error) { alert(error.message); }
+      });
+      actionCell.appendChild(addButton);
 
-        button.addEventListener('click', async () => {
-          if (!confirm('Desativar este código?')) return;
-
-          try {
-            await api(`/api/admin/codes/${client.id}/deactivate`, {
-              method: 'POST'
-            });
-
-            await refreshClients();
-          } catch (error) {
-            alert(error.message);
-          }
-        });
-
-        actionCell.appendChild(button);
-      } else {
-        actionCell.textContent = '—';
-      }
+      const toggleButton = document.createElement('button');
+      toggleButton.textContent = client.active ? 'Desativar' : 'Ativar';
+      toggleButton.className = client.active ? 'danger' : '';
+      toggleButton.style.marginLeft = '6px';
+      toggleButton.addEventListener('click', async () => {
+        const action = client.active ? 'desativar' : 'ativar';
+        if (!confirm('Queres ' + action + ' este código?')) return;
+        try {
+          const endpoint = client.active ? 'deactivate' : 'activate';
+          await api('/api/admin/codes/' + client.id + '/' + endpoint, { method: 'POST' });
+          await refreshClients();
+        } catch (error) { alert(error.message); }
+      });
+      actionCell.appendChild(toggleButton);
 
       row.appendChild(actionCell);
       $('clientsTable').appendChild(row);
