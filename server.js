@@ -19,12 +19,8 @@ const upload = multer({
 const API = 'https://api.meshy.ai/openapi/v2';
 const MAX_USES = 2;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error('Falta configurar DATABASE_URL.');
-}
-
-if (!process.env.MESHY_API_KEY) {
-  throw new Error('Falta configurar MESHY_API_KEY.');
+if (!process.env.DATABASE_URL || !process.env.MESHY_API_KEY || !process.env.ADMIN_SECRET) {
+  throw new Error('Configuração incompleta no Render.');
 }
 
 const pool = new Pool({
@@ -35,20 +31,76 @@ const pool = new Pool({
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-function apiHeaders() {
-  return {
-    Authorization: `Bearer ${process.env.MESHY_API_KEY}`
-  };
-}
-
 function hashCode(code) {
-  return crypto
-    .createHash('sha256')
+  return crypto.createHash('sha256')
     .update(code.trim().toUpperCase())
     .digest('hex');
 }
 
-// Criar tabela automaticamente
+function signToken(payload) {
+  const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = crypto.createHmac('sha256', process.env.ADMIN_SECRET)
+    .update(data).digest('base64url');
+  return `${data}.${signature}`;
+}
+
+function verifyToken(token) {
+  if (!token || !token.includes('.')) return null;
+
+  const [data, signature] = token.split('.');
+  const expected = crypto.createHmac('sha256', process.env.ADMIN_SECRET)
+    .update(data).digest();
+
+  let received;
+  try {
+    received = Buffer.from(signature, 'base64url');
+  } catch {
+    return null;
+  }
+
+  if (received.length !== expected.length ||
+      !crypto.timingSafeEqual(received, expected)) return null;
+
+  try {
+    const payload = JSON.parse(Buffer.from(data, 'base64url').toString());
+    if (!payload.id || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireClient(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const payload = verifyToken(token);
+
+  if (!payload) {
+    return res.status(401).json({ error: 'Sessão inválida. Introduz novamente o código.' });
+  }
+
+  req.clientId = payload.id;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  const supplied = req.headers['x-admin-secret'] || '';
+  const expected = process.env.ADMIN_SECRET;
+
+  const a = Buffer.from(String(supplied));
+  const b = Buffer.from(String(expected));
+
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Acesso administrativo não autorizado.' });
+  }
+
+  next();
+}
+
+function apiHeaders() {
+  return { Authorization: `Bearer ${process.env.MESHY_API_KEY}` };
+}
+
 async function initializeDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS clients (
@@ -56,6 +108,21 @@ async function initializeDatabase() {
       code_hash TEXT UNIQUE NOT NULL,
       generations_used INTEGER NOT NULL DEFAULT 0,
       max_generations INTEGER NOT NULL DEFAULT 2,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    ALTER TABLE clients
+    ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS client_tasks (
+      id SERIAL PRIMARY KEY,
+      client_id INTEGER NOT NULL REFERENCES clients(id),
+      task_id TEXT UNIQUE NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
@@ -63,12 +130,11 @@ async function initializeDatabase() {
   console.log('Base de dados preparada.');
 }
 
-// Verificar servidor
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, configured: true });
 });
 
-// Consultar utilizações de um código
+// CLIENTE: validar código e criar sessão
 app.post('/api/access/check', async (req, res) => {
   try {
     const code = String(req.body.code || '').trim();
@@ -78,42 +144,64 @@ app.post('/api/access/check', async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT generations_used, max_generations
-       FROM clients WHERE code_hash = $1`,
+      `SELECT id, generations_used, max_generations
+       FROM clients
+       WHERE code_hash = $1 AND active = TRUE`,
       [hashCode(code)]
     );
 
     if (!result.rowCount) {
-      return res.status(403).json({ error: 'Código de acesso inválido.' });
+      return res.status(403).json({ error: 'Código inválido ou desativado.' });
     }
 
     const client = result.rows[0];
-    const remaining = client.max_generations - client.generations_used;
+    const remaining = Math.max(0, client.max_generations - client.generations_used);
+
+    const token = signToken({
+      id: client.id,
+      exp: Date.now() + 12 * 60 * 60 * 1000
+    });
 
     res.json({
       valid: remaining > 0,
-      remaining: Math.max(0, remaining),
-      limit: client.max_generations
+      remaining,
+      limit: client.max_generations,
+      token
     });
-
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Erro ao verificar o código.' });
   }
 });
 
-// Criar código de cliente — protegido por ADMIN_SECRET
-app.post('/api/admin/codes', async (req, res) => {
+// CLIENTE: consultar utilizações
+app.get('/api/access/status', requireClient, async (req, res) => {
   try {
-    const secret = req.headers['x-admin-secret'];
+    const result = await pool.query(
+      `SELECT generations_used, max_generations
+       FROM clients WHERE id = $1 AND active = TRUE`,
+      [req.clientId]
+    );
 
-    if (!process.env.ADMIN_SECRET ||
-        secret !== process.env.ADMIN_SECRET) {
-      return res.status(401).json({ error: 'Não autorizado.' });
+    if (!result.rowCount) {
+      return res.status(403).json({ error: 'Código desativado.' });
     }
 
-    const code = '3D-' +
-      crypto.randomBytes(4).toString('hex').toUpperCase();
+    const row = result.rows[0];
+    res.json({
+      remaining: Math.max(0, row.max_generations - row.generations_used),
+      limit: row.max_generations
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Erro ao consultar utilizações.' });
+  }
+});
+
+// ADMIN: criar código
+app.post('/api/admin/codes', requireAdmin, async (_req, res) => {
+  try {
+    const code = '3D-' + crypto.randomBytes(4).toString('hex').toUpperCase();
 
     await pool.query(
       `INSERT INTO clients (code_hash, max_generations)
@@ -121,31 +209,53 @@ app.post('/api/admin/codes', async (req, res) => {
       [hashCode(code), MAX_USES]
     );
 
-    res.json({
-      success: true,
-      code,
-      generations: MAX_USES
-    });
-
+    res.json({ success: true, code, generations: MAX_USES });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Não foi possível criar o código.' });
   }
 });
 
-// Iniciar geração
-app.post('/api/generate', upload.single('image'), async (req, res) => {
-  const db = await pool.connect();
-  let reserved = false;
-  let clientId = null;
-
+// ADMIN: listar clientes e utilizações
+app.get('/api/admin/codes', requireAdmin, async (_req, res) => {
   try {
-    const code = String(req.body.code || '').trim();
+    const result = await pool.query(`
+      SELECT id, generations_used, max_generations, active, created_at
+      FROM clients ORDER BY created_at DESC
+    `);
 
-    if (!code) {
-      return res.status(403).json({ error: 'Introduz o código de acesso.' });
+    res.json({ clients: result.rows });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível consultar os clientes.' });
+  }
+});
+
+// ADMIN: desativar código
+app.post('/api/admin/codes/:id/deactivate', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'UPDATE clients SET active = FALSE WHERE id = $1 RETURNING id',
+      [req.params.id]
+    );
+
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Cliente não encontrado.' });
     }
 
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível desativar o código.' });
+  }
+});
+
+// CLIENTE: iniciar geração e reservar utilização
+app.post('/api/generate', requireClient, upload.single('image'), async (req, res) => {
+  const db = await pool.connect();
+  let reserved = false;
+
+  try {
     if (!req.file) {
       return res.status(400).json({ error: 'Seleciona uma imagem primeiro.' });
     }
@@ -153,25 +263,22 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
     const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 
     if (!allowed.includes(req.file.mimetype)) {
-      return res.status(400).json({
-        error: 'Formato não suportado. Usa JPG, PNG ou WEBP.'
-      });
+      return res.status(400).json({ error: 'Formato não suportado. Usa JPG, PNG ou WEBP.' });
     }
 
-    // Reservar uma utilização de forma segura
     await db.query('BEGIN');
 
     const result = await db.query(
-      `SELECT id, generations_used, max_generations
+      `SELECT generations_used, max_generations
        FROM clients
-       WHERE code_hash = $1
+       WHERE id = $1 AND active = TRUE
        FOR UPDATE`,
-      [hashCode(code)]
+      [req.clientId]
     );
 
     if (!result.rowCount) {
       await db.query('ROLLBACK');
-      return res.status(403).json({ error: 'Código inválido.' });
+      return res.status(403).json({ error: 'Código desativado.' });
     }
 
     const client = result.rows[0];
@@ -183,13 +290,10 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
       });
     }
 
-    clientId = client.id;
-
     await db.query(
-      `UPDATE clients
-       SET generations_used = generations_used + 1
+      `UPDATE clients SET generations_used = generations_used + 1
        WHERE id = $1`,
-      [clientId]
+      [req.clientId]
     );
 
     await db.query('COMMIT');
@@ -200,9 +304,7 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
 
     const body = {
       image_url: dataUri,
-      ai_model: req.body.quality === 'clean'
-        ? 'meshy-t2.5'
-        : 'meshy-7.5',
+      ai_model: req.body.quality === 'clean' ? 'meshy-t2.5' : 'meshy-7.5',
       should_texture: req.body.texture !== 'false',
       target_formats: ['glb'],
       image_enhancement: true,
@@ -210,61 +312,64 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
       origin_at: 'bottom'
     };
 
-    if (body.should_texture) {
-      body.texture_model = 'meshy-7';
-    }
+    if (body.should_texture) body.texture_model = 'meshy-7';
 
     const response = await fetch(`${API}/image-to-3d`, {
       method: 'POST',
-      headers: {
-        ...apiHeaders(),
-        'Content-Type': 'application/json'
-      },
+      headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
 
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(
-        data.message || data.error || 'Erro na geração Meshy.'
-      );
+      throw new Error(data.message || data.error || 'Erro na geração Meshy.');
     }
 
-    res.json({
-      taskId: data.result || data.id,
-      message: 'Geração iniciada.'
-    });
+    const taskId = data.result || data.id;
+
+    if (!taskId) throw new Error('A Meshy não devolveu um identificador de tarefa.');
+
+    await pool.query(
+      'INSERT INTO client_tasks (client_id, task_id) VALUES ($1, $2)',
+      [req.clientId, taskId]
+    );
+
+    res.json({ taskId, message: 'Geração iniciada.' });
 
   } catch (error) {
     console.error(error);
 
-    // Devolver a utilização se a geração não tiver sido iniciada
-    if (reserved && clientId !== null) {
+    if (reserved) {
       try {
         await pool.query(
-          `UPDATE clients
-           SET generations_used = GREATEST(0, generations_used - 1)
+          `UPDATE clients SET generations_used = GREATEST(0, generations_used - 1)
            WHERE id = $1`,
-          [clientId]
+          [req.clientId]
         );
       } catch (refundError) {
         console.error('Erro ao devolver utilização:', refundError);
       }
     }
 
-    res.status(500).json({
-      error: error.message || 'Erro interno.'
-    });
-
+    res.status(500).json({ error: error.message || 'Erro interno.' });
   } finally {
     db.release();
   }
 });
 
-// Consultar tarefa
-app.get('/api/task/:id', async (req, res) => {
+// CLIENTE: consultar apenas as suas tarefas
+app.get('/api/task/:id', requireClient, async (req, res) => {
   try {
+    const ownership = await pool.query(
+      'SELECT 1 FROM client_tasks WHERE client_id = $1 AND task_id = $2',
+      [req.clientId, req.params.id]
+    );
+
+    if (!ownership.rowCount) {
+      return res.status(404).json({ error: 'Tarefa não encontrada.' });
+    }
+
     const response = await fetch(
       `${API}/tasks/${encodeURIComponent(req.params.id)}`,
       { headers: apiHeaders() }
@@ -285,23 +390,28 @@ app.get('/api/task/:id', async (req, res) => {
       error: data.task_error?.message || null,
       output: data.output ? {
         thumbnail: data.output.thumbnail_url || null,
-        models: {
-          glb: data.output.model_urls?.glb || null
-        },
+        models: { glb: data.output.model_urls?.glb || null },
         faceCount: data.output.face_count || null
       } : null
     });
-
   } catch (error) {
-    res.status(500).json({
-      error: error.message || 'Erro ao consultar tarefa.'
-    });
+    console.error(error);
+    res.status(500).json({ error: 'Erro ao consultar tarefa.' });
   }
 });
 
-// Entregar modelo GLB através do nosso servidor
-app.get('/api/task/:id/model/glb', async (req, res) => {
+// CLIENTE: pré-visualização protegida
+app.get('/api/task/:id/model/glb', requireClient, async (req, res) => {
   try {
+    const ownership = await pool.query(
+      'SELECT 1 FROM client_tasks WHERE client_id = $1 AND task_id = $2',
+      [req.clientId, req.params.id]
+    );
+
+    if (!ownership.rowCount) {
+      return res.status(404).json({ error: 'Modelo não encontrado.' });
+    }
+
     const response = await fetch(
       `${API}/tasks/${encodeURIComponent(req.params.id)}`,
       { headers: apiHeaders() }
@@ -310,54 +420,41 @@ app.get('/api/task/:id/model/glb', async (req, res) => {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      return res.status(response.status).json({
-        error: 'Não foi possível consultar o modelo.'
-      });
+      return res.status(response.status).json({ error: 'Erro ao consultar modelo.' });
     }
 
     const modelUrl = data.output?.model_urls?.glb;
 
     if (!modelUrl) {
-      return res.status(404).json({
-        error: 'Modelo ainda não disponível.'
-      });
+      return res.status(404).json({ error: 'Modelo ainda não disponível.' });
     }
 
     const modelResponse = await fetch(modelUrl);
 
     if (!modelResponse.ok) {
-      return res.status(502).json({
-        error: 'Não foi possível carregar o modelo.'
-      });
+      return res.status(502).json({ error: 'Não foi possível carregar o modelo.' });
     }
 
     res.setHeader('Content-Type', 'model/gltf-binary');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', 'private, no-store');
 
     res.send(Buffer.from(await modelResponse.arrayBuffer()));
-
   } catch (error) {
-    res.status(500).json({
-      error: error.message || 'Erro ao carregar modelo.'
-    });
+    console.error(error);
+    res.status(500).json({ error: 'Erro ao carregar modelo.' });
   }
 });
 
-// Página principal
 app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Iniciar servidor
 initializeDatabase()
   .then(() => {
     const port = Number(process.env.PORT || 3000);
-
-    app.listen(port, () => {
-      console.log(`3D.Design ativo na porta ${port}`);
-    });
+    app.listen(port, () => console.log(`3D.Design ativo na porta ${port}`));
   })
   .catch(error => {
-    console.error('Erro ao iniciar a base de dados:', error);
+    console.error('Erro ao iniciar base de dados:', error);
     process.exit(1);
   });
