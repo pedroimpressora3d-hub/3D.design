@@ -253,6 +253,21 @@ app.get('/api/access/status', requireClient, async (req, res) => {
   }
 });
 
+// CLIENTE: consultar apenas as suas próprias encomendas (somente leitura)
+app.get('/api/client/orders', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT id, project_name, customer_name, customer_phone, customer_email,
+             customer_notes, deadline, status, created_at, updated_at, legacy
+      FROM orders WHERE client_id = $1 ORDER BY created_at DESC
+    `, [req.clientId]);
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error('Erro ao consultar encomendas do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível consultar as tuas encomendas.' });
+  }
+});
+
 // ADMIN: consultar histórico de encomendas
 app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   try {
