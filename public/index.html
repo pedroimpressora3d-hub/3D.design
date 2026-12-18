@@ -11,9 +11,21 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css" />
   <style>
-  .exhausted-notice{margin:0 0 18px;padding:16px 18px;border:1px solid #a66a35;border-radius:12px;background:rgba(166,106,53,.14);color:#ffe0bd}
-  .exhausted-notice strong{display:block;margin-bottom:5px;color:#ffd2a3}
-  .exhausted-notice p{margin:0;color:#f0d7c1;font-size:14px;line-height:1.5}
+  .exhausted-notice{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(166,106,53,.75);border-radius:9px;background:rgba(166,106,53,.10);color:#ffe0bd;font-size:12px}
+  .exhausted-notice strong{display:block;margin-bottom:2px;color:#ffd2a3;font-size:12px}
+  .exhausted-notice p{margin:0;color:#f0d7c1;font-size:11px;line-height:1.4}
+  .client-orders{grid-column:1/-1;margin-bottom:18px}
+  .client-orders h2{margin:0 0 6px}
+  .client-orders-intro{margin:0 0 14px;color:#aaa;font-size:13px}
+  .client-order-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .client-order-card{padding:14px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.025)}
+  .client-order-card h3{margin:0 0 8px;font-size:15px}
+  .client-order-meta{display:grid;gap:5px;color:#bbb;font-size:12px}
+  .client-order-status{display:inline-block;width:max-content;margin:3px 0 8px;padding:4px 8px;border-radius:20px;background:rgba(142,224,173,.12);color:#8ee0ad;font-size:11px;font-weight:700}
+  .client-order-card details{margin-top:10px;color:#ccc;font-size:12px}
+  .client-order-card summary{cursor:pointer;color:#ddd}
+  .client-order-card details p{margin:7px 0 0;white-space:pre-wrap}
+  .client-orders-empty{color:#aaa;font-size:13px;padding:12px 0}
   .approval-form{margin-top:18px;padding:18px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(255,255,255,.035)}
   .approval-form h3{margin:0 0 6px}.approval-form p{color:#aaa;font-size:13px}
   .approval-form label{display:block;margin:13px 0;font-size:13px;color:#ccc}
@@ -106,6 +118,11 @@
       </section>
 
       <section class="workspace hidden" id="workspace">
+        <div class="panel client-orders">
+          <h2>As minhas encomendas</h2>
+          <p class="client-orders-intro">Consulta o estado e os detalhes dos teus pedidos. Esta área é apenas de consulta.</p>
+          <div id="clientOrders" class="client-order-list"><p class="client-orders-empty">A carregar as tuas encomendas...</p></div>
+        </div>
 
         <div class="exhausted-notice hidden" id="exhaustedNotice" role="status" aria-live="polite">
           <strong>As tuas tentativas foram utilizadas.</strong>
