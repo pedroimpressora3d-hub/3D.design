@@ -252,7 +252,7 @@ function showSelectedImage(file) {
   }
 
   currentTaskId = null;
-  approvalForm?.classList.add("hidden");
+  if (submitApprovalButton) submitApprovalButton.disabled = true;
   preview.src = URL.createObjectURL(file);
   previewWrap?.classList.remove("hidden");
 
@@ -280,7 +280,7 @@ removeImage?.addEventListener("click", () => {
   preview.src = "";
   previewWrap?.classList.add("hidden");
   currentTaskId = null;
-  approvalForm?.classList.add("hidden");
+  if (submitApprovalButton) submitApprovalButton.disabled = true;
   updateGenerateButton();
 });
 
