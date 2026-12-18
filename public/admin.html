@@ -116,6 +116,23 @@
       <h2>Histórico de encomendas</h2>
       <p>Consulta os pedidos recebidos e atualiza o respetivo estado.</p>
       <button id="refreshOrdersButton">Atualizar encomendas</button>
+      <div class="order-stats" id="orderStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:16px">
+        <div class="panel"><strong id="countTotal">0</strong><p>Total</p></div>
+        <div class="panel"><strong id="countPending">0</strong><p>Pendentes</p></div>
+        <div class="panel"><strong id="countReview">0</strong><p>Em análise</p></div>
+        <div class="panel"><strong id="countApproved">0</strong><p>Aprovadas</p></div>
+        <div class="panel"><strong id="countDone">0</strong><p>Concluídas</p></div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <input id="orderSearch" type="search" placeholder="Pesquisar cliente, email, código ou projeto" style="flex:2;min-width:220px">
+        <select id="orderStatusFilter" style="flex:1;min-width:160px;background:#101114;color:white;border:1px solid #444;border-radius:7px;padding:13px;margin-top:10px">
+          <option value="">Todos os estados</option>
+          <option value="Pendente">Pendente</option>
+          <option value="Em análise">Em análise</option>
+          <option value="Aprovado">Aprovado</option>
+          <option value="Concluído">Concluído</option>
+        </select>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -299,67 +316,131 @@ $('copyButton').addEventListener('click', async () => {
   }
 });
 
+let allOrders = [];
+
+function renderOrderStats() {
+  $('countTotal').textContent = allOrders.length;
+  $('countPending').textContent = allOrders.filter(o => o.status === 'Pendente').length;
+  $('countReview').textContent = allOrders.filter(o => o.status === 'Em análise').length;
+  $('countApproved').textContent = allOrders.filter(o => o.status === 'Aprovado').length;
+  $('countDone').textContent = allOrders.filter(o => o.status === 'Concluído').length;
+}
+
+function renderOrders() {
+  const search = $('orderSearch').value.trim().toLocaleLowerCase('pt-PT');
+  const statusFilter = $('orderStatusFilter').value;
+  const filtered = allOrders.filter(order => {
+    const searchable = [
+      order.customer_name, order.customer_phone, order.customer_email,
+      order.code_label, order.project_name, order.task_id
+    ].join(' ').toLocaleLowerCase('pt-PT');
+    return (!search || searchable.includes(search)) &&
+      (!statusFilter || order.status === statusFilter);
+  });
+
+  const body = $('ordersTable');
+  body.innerHTML = '';
+  for (const order of filtered) {
+    const row = document.createElement('tr');
+    const created = new Date(order.created_at).toLocaleString('pt-PT');
+    const deadline = new Date(String(order.deadline).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT');
+    const values = [created, order.customer_name, order.customer_phone, order.project_name, order.code_label || '—', deadline];
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value || '—';
+      row.appendChild(cell);
+    }
+
+    const statusCell = document.createElement('td');
+    const select = document.createElement('select');
+    select.style.width = 'auto';
+    select.style.minWidth = '125px';
+    select.style.margin = '0';
+    for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído']) {
+      const option = document.createElement('option');
+      option.value = status;
+      option.textContent = status;
+      select.appendChild(option);
+    }
+    select.value = order.status;
+    select.addEventListener('change', async () => {
+      const previous = order.status;
+      select.disabled = true;
+      try {
+        await api('/api/admin/orders/' + order.id + '/status', {
+          method: 'PATCH',
+          body: JSON.stringify({ status: select.value })
+        });
+        order.status = select.value;
+        renderOrderStats();
+      } catch (error) {
+        alert(error.message);
+        select.value = previous;
+      } finally {
+        select.disabled = false;
+      }
+    });
+    statusCell.appendChild(select);
+    row.appendChild(statusCell);
+
+    const filesCell = document.createElement('td');
+    if (order.drive_url) {
+      const link = document.createElement('a');
+      link.href = order.drive_url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Abrir Drive';
+      filesCell.appendChild(link);
+    } else {
+      filesCell.textContent = 'Indisponível';
+    }
+    row.appendChild(filesCell);
+
+    const detailsCell = document.createElement('td');
+    const detailsButton = document.createElement('button');
+    detailsButton.textContent = 'Detalhes';
+    detailsButton.addEventListener('click', () => {
+      const existing = body.querySelector('[data-details-for="' + order.id + '"]');
+      if (existing) { existing.remove(); detailsButton.textContent = 'Detalhes'; return; }
+      const detailRow = document.createElement('tr');
+      detailRow.dataset.detailsFor = order.id;
+      const detailCell = document.createElement('td');
+      detailCell.colSpan = 9;
+      detailCell.style.whiteSpace = 'normal';
+      detailCell.style.background = '#15171c';
+      const heading = document.createElement('strong');
+      heading.textContent = 'Dados completos do pedido';
+      detailCell.appendChild(heading);
+      const lines = [
+        'Email: ' + (order.customer_email || '—'),
+        'Telefone: ' + (order.customer_phone || '—'),
+        'Observações: ' + (order.customer_notes || 'Sem observações'),
+        'ID do modelo: ' + (order.task_id || '—'),
+        'Prazo de entrega: ' + deadline
+      ];
+      for (const line of lines) {
+        const p = document.createElement('p');
+        p.textContent = line;
+        detailCell.appendChild(p);
+      }
+      detailRow.appendChild(detailCell);
+      row.after(detailRow);
+      detailsButton.textContent = 'Fechar';
+    });
+    detailsCell.appendChild(detailsButton);
+    row.appendChild(detailsCell);
+    body.appendChild(row);
+  }
+  $('ordersMessage').textContent = filtered.length + ' de ' + allOrders.length + ' encomenda(s).';
+}
+
 async function refreshOrders() {
   $('ordersMessage').textContent = 'A carregar encomendas...';
   try {
     const data = await api('/api/admin/orders');
-    const body = $('ordersTable');
-    body.innerHTML = '';
-    for (const order of data.orders) {
-      const row = document.createElement('tr');
-      const created = new Date(order.created_at).toLocaleString('pt-PT');
-      const deadline = new Date(String(order.deadline).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT');
-      const values = [created, order.customer_name, order.customer_phone, order.project_name, order.code_label || '—', deadline];
-      for (const value of values) {
-        const cell = document.createElement('td');
-        cell.textContent = value || '—';
-        row.appendChild(cell);
-      }
-
-      const statusCell = document.createElement('td');
-      const select = document.createElement('select');
-      select.style.width = 'auto';
-      select.style.minWidth = '125px';
-      select.style.margin = '0';
-      for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído']) {
-        const option = document.createElement('option');
-        option.value = status;
-        option.textContent = status;
-        select.appendChild(option);
-      }
-      select.value = order.status;
-      select.addEventListener('change', async () => {
-        select.disabled = true;
-        try {
-          await api('/api/admin/orders/' + order.id + '/status', {
-            method: 'PATCH',
-            body: JSON.stringify({ status: select.value })
-          });
-        } catch (error) {
-          alert(error.message);
-          select.value = order.status;
-        } finally {
-          select.disabled = false;
-        }
-      });
-      statusCell.appendChild(select);
-      row.appendChild(statusCell);
-
-      const filesCell = document.createElement('td');
-      if (order.drive_url) {
-        const link = document.createElement('a');
-        link.href = order.drive_url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'Abrir Drive';
-        filesCell.appendChild(link);
-      } else {
-        filesCell.textContent = 'Enviado por email';
-      }
-      row.appendChild(filesCell);
-      body.appendChild(row);
-    }
-    $('ordersMessage').textContent = data.orders.length + ' encomenda(s) registada(s).';
+    allOrders = data.orders || [];
+    renderOrderStats();
+    renderOrders();
   } catch (error) {
     $('ordersMessage').textContent = error.message;
   }
@@ -367,6 +448,8 @@ async function refreshOrders() {
 
 $('refreshButton').addEventListener('click', refreshClients);
 $('refreshOrdersButton').addEventListener('click', refreshOrders);
+$('orderSearch').addEventListener('input', renderOrders);
+$('orderStatusFilter').addEventListener('change', renderOrders);
 </script>
 </body>
 </html>
