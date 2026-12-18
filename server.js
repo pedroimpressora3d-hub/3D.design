@@ -270,6 +270,31 @@ app.post('/api/admin/codes/:id/deactivate', requireAdmin, async (req, res) => {
   }
 });
 
+// ADMIN: reativar código
+app.post('/api/admin/codes/:id/activate', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('UPDATE clients SET active = TRUE WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Cliente não encontrado.' });
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível ativar o código.' });
+  }
+});
+
+// ADMIN: adicionar tentativas a um código
+app.post('/api/admin/codes/:id/add-attempts', requireAdmin, async (req, res) => {
+  try {
+    const amount = Number(req.body.amount);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 100) return res.status(400).json({ error: 'Indica um número inteiro entre 1 e 100.' });
+    const result = await pool.query('UPDATE clients SET max_generations = max_generations + $1 WHERE id = $2 RETURNING id, generations_used, max_generations', [amount, req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Cliente não encontrado.' });
+    res.json({ success: true, client: result.rows[0] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível adicionar tentativas.' });
+  }
+});
 // CLIENTE: iniciar geração e reservar utilização
 app.post('/api/generate', requireClient, upload.single('image'), async (req, res) => {
   const db = await pool.connect();
