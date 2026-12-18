@@ -163,6 +163,25 @@ async function initializeDatabase() {
     )
   `);
 
+  await pool.query(`ALTER TABLE orders ALTER COLUMN customer_name DROP NOT NULL`);
+  await pool.query(`ALTER TABLE orders ALTER COLUMN customer_phone DROP NOT NULL`);
+  await pool.query(`ALTER TABLE orders ALTER COLUMN customer_email DROP NOT NULL`);
+  await pool.query(`ALTER TABLE orders ALTER COLUMN deadline DROP NOT NULL`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS legacy BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar'))`);
+  await pool.query(`
+    INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
+      customer_phone, customer_email, customer_notes, deadline, status, legacy, created_at, updated_at)
+    SELECT t.client_id, c.code_label, t.task_id, 'Dados por completar',
+      NULL, NULL, NULL, 'Registo antigo recuperado automaticamente.',
+      NULL, 'Dados por completar', TRUE, t.created_at, t.created_at
+    FROM client_tasks t
+    JOIN clients c ON c.id = t.client_id
+    LEFT JOIN orders o ON o.task_id = t.task_id
+    WHERE o.id IS NULL
+    ON CONFLICT (task_id) DO NOTHING
+  `);
   console.log('Base de dados preparada.');
 }
 
@@ -240,7 +259,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
     const result = await pool.query(`
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
-             deadline, status, drive_url, created_at
+             deadline, status, drive_url, created_at, legacy
       FROM orders
       ORDER BY created_at DESC
     `);
