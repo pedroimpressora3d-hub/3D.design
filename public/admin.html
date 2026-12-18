@@ -131,6 +131,8 @@
           <option value="Em análise">Em análise</option>
           <option value="Aprovado">Aprovado</option>
           <option value="Concluído">Concluído</option>
+          <option value="Orçamento aceite">Orçamento aceite</option>
+          <option value="Orçamento recusado">Orçamento recusado</option>
         </select>
       </div>
       <div class="table-wrap">
@@ -373,7 +375,7 @@ function renderOrders() {
     select.style.width = 'auto';
     select.style.minWidth = '125px';
     select.style.margin = '0';
-    for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído']) {
+    for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado']) {
       const option = document.createElement('option');
       option.value = status;
       option.textContent = status;
@@ -446,6 +448,62 @@ function renderOrders() {
       detailsButton.textContent = 'Fechar';
     });
     detailsCell.appendChild(detailsButton);
+
+    if (!order.legacy && order.customer_email && !order.quote_decision) {
+      const quoteButton = document.createElement('button');
+      quoteButton.textContent = 'Enviar orçamento';
+      quoteButton.style.marginLeft = '6px';
+      quoteButton.addEventListener('click', () => {
+        const existing = body.querySelector('[data-quote-for="' + order.id + '"]');
+        if (existing) { existing.remove(); return; }
+        const quoteRow = document.createElement('tr');
+        quoteRow.dataset.quoteFor = order.id;
+        const quoteCell = document.createElement('td');
+        quoteCell.colSpan = 9;
+        quoteCell.style.whiteSpace = 'normal';
+        quoteCell.style.background = '#20232b';
+        quoteCell.style.padding = '16px';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Propostas de orçamento — ' + (order.customer_name || 'Cliente');
+        quoteCell.appendChild(heading);
+        const fields = [];
+        for (let i = 0; i < 3; i++) {
+          const title = document.createElement('input');
+          title.placeholder = 'Nome da opção ' + (i + 1);
+          title.value = ['Económica', 'Recomendada', 'Premium'][i];
+          const description = document.createElement('input');
+          description.placeholder = 'Descrição da opção ' + (i + 1);
+          const price = document.createElement('input');
+          price.type = 'number'; price.min = '0'; price.step = '0.01';
+          price.placeholder = 'Preço total (€) da opção ' + (i + 1);
+          [title, description, price].forEach(el => { el.style.width = '100%'; el.style.margin = '5px 0'; });
+          quoteCell.appendChild(title); quoteCell.appendChild(description); quoteCell.appendChild(price);
+          fields.push({ title, description, price });
+        }
+        const send = document.createElement('button');
+        send.textContent = 'Enviar as 3 propostas por email';
+        const cancel = document.createElement('button');
+        cancel.textContent = 'Cancelar'; cancel.className = 'danger'; cancel.style.marginLeft = '8px';
+        const message = document.createElement('p'); message.className = 'message';
+        send.addEventListener('click', async () => {
+          const options = fields.map(f => ({ title: f.title.value, description: f.description.value, price: f.price.value }));
+          if (options.some(o => !o.title.trim() || o.price === '' || !Number.isFinite(Number(o.price)))) {
+            message.textContent = 'Preenche o nome e o preço das três opções.'; return;
+          }
+          send.disabled = true; message.textContent = 'A enviar email ao cliente...';
+          try {
+            await api('/api/admin/orders/' + order.id + '/quote', { method: 'POST', body: JSON.stringify({ options }) });
+            message.textContent = 'Orçamento enviado com sucesso.';
+            quoteButton.disabled = true; quoteButton.textContent = 'Orçamento enviado';
+            setTimeout(() => quoteRow.remove(), 1800);
+          } catch (error) { message.textContent = error.message; send.disabled = false; }
+        });
+        cancel.addEventListener('click', () => quoteRow.remove());
+        quoteCell.appendChild(send); quoteCell.appendChild(cancel); quoteCell.appendChild(message);
+        quoteRow.appendChild(quoteCell); row.after(quoteRow);
+      });
+      detailsCell.appendChild(quoteButton);
+    }
 
     const deleteOrderButton = document.createElement('button');
     deleteOrderButton.textContent = 'Apagar';
