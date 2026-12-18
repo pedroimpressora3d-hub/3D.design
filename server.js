@@ -497,7 +497,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     if (!customer.name || !customer.phone || !customer.email || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email e data limite de entrega.' });
     }
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customer.email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
       return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
     }
 
