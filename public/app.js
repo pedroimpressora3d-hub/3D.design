@@ -5,6 +5,7 @@ let clientToken = null;
 let remainingGenerations = 0;
 let currentPreviewUrl = null;
 let pollingTimer = null;
+let currentTaskId = null;
 
 const accessCode = $("accessCode");
 const accessButton = $("accessButton");
@@ -19,6 +20,7 @@ const fileName = $("fileName");
 const fileSize = $("fileSize");
 const removeImage = $("removeImage");
 const generateButton = $("generate");
+const submitApprovalButton = $("submitApproval");
 
 const viewerEmpty = $("viewerEmpty");
 const modelViewer = $("modelViewer");
@@ -165,6 +167,8 @@ function showSelectedImage(file) {
     return;
   }
 
+  currentTaskId = null;
+  submitApprovalButton?.classList.add("hidden");
   preview.src = URL.createObjectURL(file);
   previewWrap?.classList.remove("hidden");
 
@@ -191,6 +195,8 @@ removeImage?.addEventListener("click", () => {
   imageInput.value = "";
   preview.src = "";
   previewWrap?.classList.add("hidden");
+  currentTaskId = null;
+  submitApprovalButton?.classList.add("hidden");
   updateGenerateButton();
 });
 
@@ -329,6 +335,8 @@ async function loadPreview(taskId) {
 
   currentPreviewUrl = URL.createObjectURL(modelBlob);
 
+  currentTaskId = taskId;
+  submitApprovalButton?.classList.remove("hidden");
   modelViewer.src = currentPreviewUrl;
   modelViewer.classList.remove("hidden");
   viewerEmpty?.classList.add("hidden");
@@ -341,6 +349,50 @@ async function loadPreview(taskId) {
   showMessage(notice, "Modelo gerado com sucesso.");
   await refreshStatus();
 }
+
+
+async function submitForApproval() {
+  const file = imageInput?.files?.[0];
+
+  if (!clientToken || !currentTaskId || !file) {
+    showMessage(notice, "Não foi possível preparar o envio. Seleciona novamente a imagem e gera o modelo.", true);
+    return;
+  }
+
+  submitApprovalButton.disabled = true;
+  submitApprovalButton.textContent = "A enviar para aprovação...";
+
+  const formData = new FormData();
+  formData.append("image", file);
+  formData.append("projectName", file.name);
+
+  try {
+    const response = await fetch(
+      `/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`,
+      {
+        method: "POST",
+        headers: authHeaders(),
+        body: formData
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Não foi possível enviar o projeto.");
+    }
+
+    showMessage(notice, "Projeto enviado para aprovação! A 3D.Design recebeu os ficheiros.");
+    submitApprovalButton.textContent = "Enviado para aprovação";
+    submitApprovalButton.disabled = true;
+  } catch (error) {
+    showMessage(notice, error.message, true);
+    submitApprovalButton.disabled = false;
+    submitApprovalButton.textContent = "Enviar para aprovação";
+  }
+}
+
+submitApprovalButton?.addEventListener("click", submitForApproval);
 
 window.addEventListener("beforeunload", () => {
   if (currentPreviewUrl) {
