@@ -120,6 +120,7 @@ async function initializeDatabase() {
     CREATE TABLE IF NOT EXISTS clients (
       id SERIAL PRIMARY KEY,
       code_hash TEXT UNIQUE NOT NULL,
+      code_label TEXT,
       generations_used INTEGER NOT NULL DEFAULT 0,
       max_generations INTEGER NOT NULL DEFAULT 2,
       active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -131,6 +132,7 @@ async function initializeDatabase() {
     ALTER TABLE clients
     ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE
   `);
+  await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS code_label TEXT`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS client_tasks (
@@ -213,14 +215,18 @@ app.get('/api/access/status', requireClient, async (req, res) => {
 });
 
 // ADMIN: criar código
-app.post('/api/admin/codes', requireAdmin, async (_req, res) => {
+app.post('/api/admin/codes', requireAdmin, async (req, res) => {
   try {
-    const code = '3D-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const requested = String(req.body.code || '').trim();
+    const code = requested || ('3D-' + crypto.randomBytes(4).toString('hex').toUpperCase());
+    if (!/^[a-zA-Z0-9_-]{4,40}$/.test(code)) {
+      return res.status(400).json({ error: 'O código deve ter 4 a 40 caracteres: letras, números, hífen ou underscore.' });
+    }
 
     await pool.query(
-      `INSERT INTO clients (code_hash, max_generations)
-       VALUES ($1, $2)`,
-      [hashCode(code), MAX_USES]
+      `INSERT INTO clients (code_hash, code_label, max_generations)
+       VALUES ($1, $2, $3)`,
+      [hashCode(code), code, MAX_USES]
     );
 
     res.json({ success: true, code, generations: MAX_USES });
@@ -234,7 +240,7 @@ app.post('/api/admin/codes', requireAdmin, async (_req, res) => {
 app.get('/api/admin/codes', requireAdmin, async (_req, res) => {
   try {
     const result = await pool.query(`
-      SELECT id, generations_used, max_generations, active, created_at
+      SELECT id, code_label, generations_used, max_generations, active, created_at
       FROM clients ORDER BY created_at DESC
     `);
 
@@ -472,12 +478,27 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     }
 
     const ownership = await pool.query(
-      'SELECT 1 FROM client_tasks WHERE client_id = $1 AND task_id = $2',
+      `SELECT c.code_label FROM client_tasks t JOIN clients c ON c.id = t.client_id
+       WHERE t.client_id = $1 AND t.task_id = $2`,
       [req.clientId, req.params.id]
     );
 
     if (!ownership.rowCount) {
       return res.status(404).json({ error: 'Tarefa não encontrada.' });
+    }
+
+    const customer = {
+      name: String(req.body.customerName || '').trim(),
+      phone: String(req.body.customerPhone || '').trim(),
+      email: String(req.body.customerEmail || '').trim(),
+      notes: String(req.body.customerNotes || '').trim(),
+      deadline: String(req.body.deadline || '').trim()
+    };
+    if (!customer.name || !customer.phone || !customer.email || !customer.deadline) {
+      return res.status(400).json({ error: 'Preenche nome, contacto, email e data limite de entrega.' });
+    }
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customer.email)) {
+      return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
     }
 
     const taskResponse = await fetch(
@@ -527,7 +548,8 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
 
     const payload = {
       secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
-      clientId: String(req.clientId),
+      clientId: String(ownership.rows[0].code_label || req.clientId),
+      customer,
       projectName: safeName(req.body.projectName || 'Modelo 3D'),
       taskId: req.params.id,
       createdAt: new Date().toISOString(),
@@ -571,7 +593,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
 
     res.json({
       success: true,
-      message: 'Projeto enviado para aprovação com sucesso.'
+      message: 'Projeto enviado para aprovação com sucesso. Foi enviada uma confirmação ao cliente.'
     });
   } catch (error) {
     console.error('Erro no envio para aprovação:', error);
