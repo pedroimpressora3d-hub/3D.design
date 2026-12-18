@@ -169,11 +169,16 @@ async function loadClientOrders() {
       status.className = "client-order-status";
       status.textContent = order.status || "Pendente";
       card.appendChild(status);
+      if (order.quote_decision === "accepted" && Array.isArray(order.quote_options) && order.quote_options[order.quote_selected_option]) {
+        const chosen = order.quote_options[order.quote_selected_option];
+        const chosenLine = document.createElement("p"); chosenLine.style.color = "#a7e8b0"; chosenLine.style.fontWeight = "700";
+        chosenLine.textContent = "Proposta escolhida: " + chosen.title + " — " + Number(chosen.price).toFixed(2) + " €"; card.appendChild(chosenLine);
+      } else if (order.quote_decision === "rejected") { const rejected = document.createElement("p"); rejected.textContent = "O orçamento foi recusado."; card.appendChild(rejected); }
       const meta = document.createElement("div");
       meta.className = "client-order-meta";
       const created = order.created_at ? new Date(order.created_at).toLocaleDateString("pt-PT") : "—";
-      const deadline = order.deadline ? new Date(order.deadline + "T00:00:00").toLocaleDateString("pt-PT") : "Por definir";
-      ["N.º da encomenda: " + order.id, "Data do pedido: " + created, "Prazo pretendido: " + deadline].forEach(value => {
+      const deadline = order.deadline ? (() => { const parts = String(order.deadline).slice(0, 10).split("-"); return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : "Por definir"; })() : "Por definir";
+      ["N.º da encomenda: " + order.id, "Data do pedido: " + created, "Prazo pretendido: " + deadline, "Número de unidades: " + (order.quantity || 1)].forEach(value => {
         const line = document.createElement("span");
         line.textContent = value;
         meta.appendChild(line);
