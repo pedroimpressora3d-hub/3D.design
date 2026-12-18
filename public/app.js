@@ -21,6 +21,11 @@ const fileSize = $("fileSize");
 const removeImage = $("removeImage");
 const generateButton = $("generate");
 const submitApprovalButton = $("submitApproval");
+const approvalForm = $("approvalForm");
+const uploadStatus = $("uploadStatus");
+const uploadTitle = $("uploadTitle");
+const uploadText = $("uploadText");
+const uploadBar = $("uploadBar");
 
 const viewerEmpty = $("viewerEmpty");
 const modelViewer = $("modelViewer");
@@ -168,7 +173,7 @@ function showSelectedImage(file) {
   }
 
   currentTaskId = null;
-  submitApprovalButton?.classList.add("hidden");
+  approvalForm?.classList.add("hidden");
   preview.src = URL.createObjectURL(file);
   previewWrap?.classList.remove("hidden");
 
@@ -196,7 +201,7 @@ removeImage?.addEventListener("click", () => {
   preview.src = "";
   previewWrap?.classList.add("hidden");
   currentTaskId = null;
-  submitApprovalButton?.classList.add("hidden");
+  approvalForm?.classList.add("hidden");
   updateGenerateButton();
 });
 
@@ -336,7 +341,7 @@ async function loadPreview(taskId) {
   currentPreviewUrl = URL.createObjectURL(modelBlob);
 
   currentTaskId = taskId;
-  submitApprovalButton?.classList.remove("hidden");
+  approvalForm?.classList.remove("hidden");
   modelViewer.src = currentPreviewUrl;
   modelViewer.classList.remove("hidden");
   viewerEmpty?.classList.add("hidden");
@@ -353,45 +358,59 @@ async function loadPreview(taskId) {
 
 async function submitForApproval() {
   const file = imageInput?.files?.[0];
-
   if (!clientToken || !currentTaskId || !file) {
     showMessage(notice, "Não foi possível preparar o envio. Seleciona novamente a imagem e gera o modelo.", true);
     return;
   }
-
+  const customerName = $("customerName")?.value.trim();
+  const customerPhone = $("customerPhone")?.value.trim();
+  const customerEmail = $("customerEmail")?.value.trim();
+  const deadline = $("deadline")?.value;
+  if (!customerName || !customerPhone || !customerEmail || !deadline) {
+    showMessage(notice, "Preenche nome, contacto, email e data limite de entrega.", true);
+    return;
+  }
   submitApprovalButton.disabled = true;
-  submitApprovalButton.textContent = "A enviar para aprovação...";
-
+  uploadStatus?.classList.remove("hidden");
+  uploadTitle.textContent = "A enviar os ficheiros para a 3D.Design...";
+  uploadText.textContent = "Estamos a guardar o STL, o modelo 3D e a imagem original no Google Drive. Não feches esta página.";
+  uploadBar.style.width = "12%";
+  let visualProgress = 12;
+  const progressTimer = setInterval(() => {
+    visualProgress = Math.min(92, visualProgress + 2);
+    uploadBar.style.width = visualProgress + "%";
+    if (visualProgress > 55) uploadText.textContent = "O envio está a demorar um pouco. Continua nesta página; os ficheiros estão a ser processados.";
+  }, 2000);
   const formData = new FormData();
   formData.append("image", file);
   formData.append("projectName", file.name);
-
+  formData.append("customerName", customerName);
+  formData.append("customerPhone", customerPhone);
+  formData.append("customerEmail", customerEmail);
+  formData.append("customerNotes", $("customerNotes")?.value.trim() || "");
+  formData.append("deadline", deadline);
   try {
-    const response = await fetch(
-      `/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`,
-      {
-        method: "POST",
-        headers: authHeaders(),
-        body: formData
-      }
-    );
-
+    const response = await fetch(`/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`, {
+      method: "POST", headers: authHeaders(), body: formData
+    });
     const data = await response.json();
-
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || "Não foi possível enviar o projeto.");
-    }
-
-    showMessage(notice, "Projeto enviado para aprovação! A 3D.Design recebeu os ficheiros.");
+    if (!response.ok || !data.success) throw new Error(data.error || "Não foi possível enviar o projeto.");
+    clearInterval(progressTimer);
+    uploadBar.style.width = "100%";
+    uploadTitle.textContent = "Encomenda recebida com sucesso!";
+    uploadText.textContent = "A 3D.Design recebeu os ficheiros. Foi enviada uma confirmação para o teu email. Aguarda a nossa resposta.";
+    showMessage(notice, "Projeto enviado para aprovação!");
     submitApprovalButton.textContent = "Enviado para aprovação";
     submitApprovalButton.disabled = true;
   } catch (error) {
+    clearInterval(progressTimer);
+    uploadTitle.textContent = "Não foi possível concluir o envio";
+    uploadText.textContent = error.message + " Podes tentar novamente; mantém esta página aberta.";
     showMessage(notice, error.message, true);
     submitApprovalButton.disabled = false;
-    submitApprovalButton.textContent = "Enviar para aprovação";
+    submitApprovalButton.textContent = "Tentar enviar novamente";
   }
 }
-
 submitApprovalButton?.addEventListener("click", submitForApproval);
 
 window.addEventListener("beforeunload", () => {
