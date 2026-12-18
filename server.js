@@ -181,10 +181,11 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_selected_option INTEGER`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decided_at TIMESTAMPTZ`);
+  await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
-  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
-  await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
-  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
+  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
   await pool.query(`
     INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
       customer_phone, customer_email, customer_notes, deadline, status, legacy, created_at, updated_at)
@@ -289,7 +290,8 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
     const result = await pool.query(`
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
-             deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at
+             deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at,
+             COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders
       ORDER BY created_at DESC
     `);
@@ -352,9 +354,10 @@ app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
     await pool.query(
       `UPDATE orders SET quote_options = $1::jsonb, quote_token_hash = $2,
        quote_decision = NULL, quote_selected_option = NULL, quote_decided_at = NULL,
-       updated_at = NOW() WHERE id = $3`,
+       status = 'Orçamento enviado', updated_at = NOW() WHERE id = $3`,
       [JSON.stringify(cleanOptions), tokenHash, req.params.id]
     );
+    await pool.query(`INSERT INTO order_status_history (order_id, status) VALUES ($1, 'Orçamento enviado')`, [req.params.id]);
     res.json({ success: true, message: 'Orçamento enviado ao cliente.' });
   } catch (error) {
     console.error('Erro ao enviar orçamento:', error);
@@ -403,6 +406,8 @@ app.post('/api/quote/:token/respond', async (req, res) => {
         [accepted ? 'accepted' : 'rejected', accepted ? choice : null, accepted ? 'Orçamento aceite' : 'Orçamento recusado', found.rows[0].id]
       );
       const orderRow = found.rows[0];
+      const nextStatus = accepted ? 'Orçamento aceite' : 'Orçamento recusado';
+      await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [orderRow.id, nextStatus]);
       const details = await db.query('SELECT customer_name, customer_email, project_name, quantity FROM orders WHERE id = $1', [orderRow.id]);
       await db.query('COMMIT');
       try { await callApprovalScript({ action: 'send_status', customer: { name: details.rows[0].customer_name, email: details.rows[0].customer_email }, projectName: details.rows[0].project_name, quantity: details.rows[0].quantity, status: accepted ? 'Orçamento aceite' : 'Orçamento recusado', selectedOption: accepted ? orderRow.quote_options[choice] : null, notifyAdmin: accepted }); }
@@ -458,23 +463,30 @@ app.delete('/api/admin/codes/:id', requireAdmin, async (req, res) => {
 
 // ADMIN: atualizar estado de uma encomenda
 app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
+  const db = await pool.connect();
   try {
-    const allowed = ['Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado'];
+    const allowed = ['Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado'];
     const status = String(req.body.status || '');
     if (!allowed.includes(status)) return res.status(400).json({ error: 'Estado inválido.' });
-    const result = await pool.query(
+    await db.query('BEGIN');
+    const result = await db.query(
       'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status, customer_name, customer_email, project_name, quantity',
       [status, req.params.id]
     );
-    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    if (!result.rowCount) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Encomenda não encontrada.' }); }
+    await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [req.params.id, status]);
+    await db.query('COMMIT');
     let emailSent = false;
-    try { await callApprovalScript({ action: 'send_status', customer: { name: result.rows[0].customer_name, email: result.rows[0].customer_email }, projectName: result.rows[0].project_name, quantity: result.rows[0].quantity, status, notifyAdmin: ['Aprovado', 'Orçamento aceite'].includes(status) }); emailSent = true; }
-    catch (mailError) { console.error('Estado atualizado, mas email não enviado:', mailError); }
+    try {
+      await callApprovalScript({ action: 'send_status', customer: { name: result.rows[0].customer_name, email: result.rows[0].customer_email }, projectName: result.rows[0].project_name, quantity: result.rows[0].quantity, status, notifyAdmin: ['Orçamento enviado', 'Novo orçamento enviado', 'Orçamento aceite'].includes(status) });
+      emailSent = true;
+    } catch (mailError) { console.error('Estado atualizado, mas email não enviado:', mailError); }
     res.json({ success: true, emailSent, order: result.rows[0] });
   } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
     console.error(error);
     res.status(500).json({ error: 'Não foi possível atualizar o estado.' });
-  }
+  } finally { db.release(); }
 });
 
 // ADMIN: criar código
@@ -883,13 +895,13 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       throw new Error(result.error || 'Não foi possível guardar o projeto no Google Drive.');
     }
 
-    await pool.query(`
+    const savedOrder = await pool.query(`
       INSERT INTO orders (
         client_id, code_label, task_id, project_name,
         customer_name, customer_phone, customer_email,
         customer_notes, deadline, quantity, drive_url
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-      ON CONFLICT (task_id) DO NOTHING
+      ON CONFLICT (task_id) DO NOTHING RETURNING id, status
     `, [
       req.clientId,
       String(ownership.rows[0].code_label || req.clientId),
@@ -903,6 +915,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       customer.quantity,
       result.folderUrl || result.driveUrl || null
     ]);
+    if (savedOrder.rowCount) await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [savedOrder.rows[0].id, savedOrder.rows[0].status]);
 
     res.json({
       success: true,
