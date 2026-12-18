@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orçamento | 3D.Design</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:28px 16px;background:#101114;color:#fff;font-family:Arial,sans-serif}
+main{max-width:760px;margin:auto}.panel{background:#1b1d23;border:1px solid #34363e;border-radius:14px;padding:22px;margin-top:18px}
+h1{margin-bottom:6px}p{color:#c4c4c4;line-height:1.5}.option{border:1px solid #444852;border-radius:10px;padding:16px;margin:14px 0}
+.price{font-size:25px;font-weight:bold;margin:10px 0;color:#a7e8b0}
+button{border:0;border-radius:7px;padding:12px 16px;font-weight:bold;cursor:pointer;background:#fff;color:#111}
+button:disabled{opacity:.5;cursor:wait}.reject{background:#743d3d;color:#fff}.message{margin-top:16px;color:#f0c674}
+.hidden{display:none}
+</style></head>
+<body><main>
+<h1>3D.Design</h1><p>Proposta de orçamento</p>
+<section class="panel" id="content"><p>A carregar o teu orçamento...</p></section>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get('token');
+const root = document.getElementById('content');
+function el(tag, text, cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+async function load(){
+ if(!token){root.textContent='Link inválido.';return;}
+ try{
+  const r=await fetch('/api/quote/'+encodeURIComponent(token));const d=await r.json();
+  if(!r.ok)throw new Error(d.error||'Não foi possível carregar o orçamento.');
+  const q=d.quote;root.innerHTML='';
+  root.appendChild(el('h2','Olá '+(q.customer_name||'')+'!'));
+  root.appendChild(el('p','Apresentamos as três propostas para o projeto: '+(q.project_name||'Modelo 3D')+'.'));
+  if(q.quote_decision){
+   const chosen=q.quote_decision==='accepted'?'Proposta aceite':'Todas as propostas recusadas';
+   root.appendChild(el('h3',chosen));
+   if(q.quote_decision==='accepted' && q.quote_options[q.quote_selected_option]) root.appendChild(el('p',q.quote_options[q.quote_selected_option].title+' — '+Number(q.quote_options[q.quote_selected_option].price).toFixed(2)+' €'));
+   root.appendChild(el('p','A tua resposta já ficou registada. Se precisares de ajuda, contacta a 3D.Design.'));
+   return;
+  }
+  (q.quote_options||[]).forEach((o,i)=>{
+   const card=el('div',undefined,'option');
+   card.appendChild(el('h3',o.title));card.appendChild(el('p',o.description||'Sem descrição adicional.'));
+   card.appendChild(el('div',Number(o.price).toFixed(2)+' €','price'));
+   const b=el('button','Aceitar esta proposta');b.addEventListener('click',()=>respond(i,b));card.appendChild(b);root.appendChild(card);
+  });
+  const reject=el('button','Recusar todas as propostas','reject');reject.addEventListener('click',()=>respond('reject',reject));root.appendChild(reject);
+  root.appendChild(el('p','A tua escolha fica registada e não poderá ser alterada através deste link.'));
+  root.appendChild(el('div','','message')).id='message';
+ }catch(e){root.textContent=e.message;}
+}
+async function respond(choice,button){
+ if(!confirm(choice==='reject'?'Queres mesmo recusar todas as propostas?':'Confirmas que pretendes aceitar esta proposta?'))return;
+ button.disabled=true;const m=document.getElementById('message');if(m)m.textContent='A registar resposta...';
+ try{
+  const r=await fetch('/api/quote/'+encodeURIComponent(token)+'/respond',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({choice})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||'Não foi possível registar a resposta.');
+  await load();
+ }catch(e){if(m)m.textContent=e.message;button.disabled=false;}
+}
+load();
+</script></body></html>
