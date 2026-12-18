@@ -928,7 +928,14 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     try {
       result = JSON.parse(responseText);
     } catch {
-      throw new Error('O Google Drive devolveu uma resposta inesperada. Confirma a implementação do Apps Script.');
+      console.error('Resposta não JSON no envio da encomenda:', {
+        status: driveResponse.status,
+        contentType: driveResponse.headers.get('content-type'),
+        finalUrl: driveResponse.url,
+        bodyStart: responseText.slice(0, 2000),
+        payloadBytes: Buffer.byteLength(JSON.stringify(payload))
+      });
+      throw new Error('O Apps Script devolveu uma resposta não JSON. Consulta os registos do Render para identificar a causa.');
     }
 
     if (!driveResponse.ok || !result.success) {
