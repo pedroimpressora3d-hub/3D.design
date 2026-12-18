@@ -436,8 +436,13 @@ function renderOrders() {
         'Telefone: ' + (order.customer_phone || 'Por preencher'),
         'Observações: ' + (order.customer_notes || 'Sem observações'),
         'ID do modelo: ' + (order.task_id || '—'),
-        'Prazo de entrega: ' + deadline
+        'Prazo de entrega: ' + deadline,
+        'Resposta ao orçamento: ' + (order.quote_decision === 'accepted' ? 'Aceite' : order.quote_decision === 'rejected' ? 'Recusado' : 'Sem resposta')
       ];
+      if (order.quote_decision === 'accepted' && Array.isArray(order.quote_options) && order.quote_options[order.quote_selected_option]) {
+        const selected = order.quote_options[order.quote_selected_option];
+        lines.push('Opção aceite: ' + selected.title + ' — ' + Number(selected.price).toFixed(2) + ' €');
+      }
       for (const line of lines) {
         const p = document.createElement('p');
         p.textContent = line;
