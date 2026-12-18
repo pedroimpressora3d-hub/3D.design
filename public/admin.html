@@ -83,8 +83,9 @@
   <section class="hidden" id="dashboard">
     <div class="panel">
       <h2>Criar código de cliente</h2>
-      <p>Cada código permite duas gerações.</p>
-      <button id="createButton">+ Criar novo código</button>
+      <p>Cada código permite duas gerações. Podes criar um código personalizado ou deixar vazio para gerar um automaticamente.</p>
+      <input id="customCode" type="text" maxlength="40" placeholder="Ex.: 3D-01Pedro">
+      <button id="createButton">+ Criar código de cliente</button>
       <div class="code" id="newCode"></div>
       <button class="hidden" id="copyButton">Copiar código</button>
       <div class="message" id="createMessage"></div>
@@ -97,6 +98,7 @@
         <table>
           <thead>
             <tr>
+              <th>Código</th>
               <th>ID</th>
               <th>Utilizações</th>
               <th>Limite</th>
@@ -174,6 +176,7 @@ async function refreshClients() {
       const row = document.createElement('tr');
 
       const values = [
+        client.code_label || "—",
         client.id,
         `${client.generations_used} utilizadas`,
         client.max_generations,
@@ -229,12 +232,14 @@ $('createButton').addEventListener('click', async () => {
 
   try {
     const data = await api('/api/admin/codes', {
-      method: 'POST'
+      method: 'POST',
+      body: JSON.stringify({ code: $('customCode').value.trim() })
     });
 
     lastCode = data.code;
 
     $('newCode').textContent = data.code;
+    $('customCode').value = '';
     $('copyButton').classList.remove('hidden');
     $('createMessage').textContent =
       'Código criado. Copia-o e entrega-o ao cliente.';
