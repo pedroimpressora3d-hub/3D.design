@@ -143,6 +143,26 @@ async function initializeDatabase() {
     )
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id SERIAL PRIMARY KEY,
+      client_id INTEGER NOT NULL REFERENCES clients(id),
+      code_label TEXT,
+      task_id TEXT UNIQUE NOT NULL,
+      project_name TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      customer_email TEXT NOT NULL,
+      customer_notes TEXT,
+      deadline DATE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pendente'
+        CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído')),
+      drive_url TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   console.log('Base de dados preparada.');
 }
 
@@ -211,6 +231,41 @@ app.get('/api/access/status', requireClient, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Erro ao consultar utilizações.' });
+  }
+});
+
+// ADMIN: consultar histórico de encomendas
+app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT id, client_id, code_label, task_id, project_name,
+             customer_name, customer_phone, customer_email, customer_notes,
+             deadline, status, drive_url, created_at
+      FROM orders
+      ORDER BY created_at DESC
+    `);
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível consultar as encomendas.' });
+  }
+});
+
+// ADMIN: atualizar estado de uma encomenda
+app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
+  try {
+    const allowed = ['Pendente', 'Em análise', 'Aprovado', 'Concluído'];
+    const status = String(req.body.status || '');
+    if (!allowed.includes(status)) return res.status(400).json({ error: 'Estado inválido.' });
+    const result = await pool.query(
+      'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status',
+      [status, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    res.json({ success: true, order: result.rows[0] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível atualizar o estado.' });
   }
 });
 
@@ -615,6 +670,26 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     if (!driveResponse.ok || !result.success) {
       throw new Error(result.error || 'Não foi possível guardar o projeto no Google Drive.');
     }
+
+    await pool.query(`
+      INSERT INTO orders (
+        client_id, code_label, task_id, project_name,
+        customer_name, customer_phone, customer_email,
+        customer_notes, deadline, drive_url
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT (task_id) DO NOTHING
+    `, [
+      req.clientId,
+      String(ownership.rows[0].code_label || req.clientId),
+      req.params.id,
+      safeName(req.body.projectName || 'Modelo 3D'),
+      customer.name,
+      customer.phone,
+      customer.email,
+      customer.notes,
+      customer.deadline,
+      result.folderUrl || result.driveUrl || null
+    ]);
 
     res.json({
       success: true,
