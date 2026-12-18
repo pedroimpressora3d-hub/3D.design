@@ -275,7 +275,8 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, project_name, customer_name, customer_phone, customer_email,
-             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy
+             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
+             COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders WHERE client_id = $1 ORDER BY created_at DESC
     `, [req.clientId]);
     res.json({ orders: result.rows });
