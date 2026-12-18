@@ -1,0 +1,264 @@
+
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D.Design | Administração</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 30px 16px;
+      background: #101114;
+      color: #fff;
+      font-family: Arial, sans-serif;
+    }
+    main { max-width: 850px; margin: auto; }
+    h1 { margin-bottom: 5px; }
+    p { color: #aaa; }
+    .panel {
+      background: #1b1d23;
+      border: 1px solid #34363e;
+      border-radius: 12px;
+      padding: 22px;
+      margin-top: 20px;
+    }
+    input, button {
+      width: 100%;
+      padding: 13px;
+      border-radius: 7px;
+      font-size: 15px;
+      margin-top: 10px;
+    }
+    input {
+      background: #101114;
+      color: white;
+      border: 1px solid #444;
+    }
+    button {
+      background: #fff;
+      color: #111;
+      border: 0;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:disabled { opacity: .5; cursor: wait; }
+    .code {
+      font-size: 24px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      margin: 20px 0;
+      color: #a7e8b0;
+      overflow-wrap: anywhere;
+    }
+    .message { color: #f0c674; margin-top: 12px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td {
+      text-align: left;
+      padding: 12px 8px;
+      border-bottom: 1px solid #383a42;
+      white-space: nowrap;
+    }
+    th { color: #aaa; font-size: 12px; }
+    td button { width: auto; padding: 8px 12px; margin: 0; }
+    .danger { background: #743d3d; color: white; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>3D.Design</h1>
+  <p>Painel privado de administração</p>
+
+  <section class="panel" id="loginPanel">
+    <h2>Autenticação</h2>
+    <p>Introduz a tua chave de administração.</p>
+    <input id="adminSecret" type="password" placeholder="Chave de administração">
+    <button id="loginButton">Entrar</button>
+    <div class="message" id="loginMessage"></div>
+  </section>
+
+  <section class="hidden" id="dashboard">
+    <div class="panel">
+      <h2>Criar código de cliente</h2>
+      <p>Cada código permite duas gerações.</p>
+      <button id="createButton">+ Criar novo código</button>
+      <div class="code" id="newCode"></div>
+      <button class="hidden" id="copyButton">Copiar código</button>
+      <div class="message" id="createMessage"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Clientes e utilizações</h2>
+      <button id="refreshButton">Atualizar lista</button>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Utilizações</th>
+              <th>Limite</th>
+              <th>Estado</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody id="clientsTable"></tbody>
+        </table>
+      </div>
+      <div class="message" id="tableMessage"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let adminSecret = '';
+let lastCode = '';
+
+const $ = id => document.getElementById(id);
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Secret': adminSecret,
+      ...(options.headers || {})
+    }
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || 'Erro na operação.');
+  }
+
+  return data;
+}
+
+$('loginButton').addEventListener('click', async () => {
+  adminSecret = $('adminSecret').value;
+
+  if (!adminSecret) {
+    $('loginMessage').textContent = 'Introduz a chave.';
+    return;
+  }
+
+  $('loginButton').disabled = true;
+
+  try {
+    await api('/api/admin/codes');
+
+    $('loginPanel').classList.add('hidden');
+    $('dashboard').classList.remove('hidden');
+
+    await refreshClients();
+  } catch (error) {
+    adminSecret = '';
+    $('loginMessage').textContent = error.message;
+  } finally {
+    $('loginButton').disabled = false;
+  }
+});
+
+async function refreshClients() {
+  $('tableMessage').textContent = 'A carregar...';
+
+  try {
+    const data = await api('/api/admin/codes');
+
+    $('clientsTable').innerHTML = '';
+
+    for (const client of data.clients) {
+      const row = document.createElement('tr');
+
+      const values = [
+        client.id,
+        `${client.generations_used} utilizadas`,
+        client.max_generations,
+        client.active ? 'Ativo' : 'Desativado'
+      ];
+
+      for (const value of values) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      }
+
+      const actionCell = document.createElement('td');
+
+      if (client.active) {
+        const button = document.createElement('button');
+        button.textContent = 'Desativar';
+        button.className = 'danger';
+
+        button.addEventListener('click', async () => {
+          if (!confirm('Desativar este código?')) return;
+
+          try {
+            await api(`/api/admin/codes/${client.id}/deactivate`, {
+              method: 'POST'
+            });
+
+            await refreshClients();
+          } catch (error) {
+            alert(error.message);
+          }
+        });
+
+        actionCell.appendChild(button);
+      } else {
+        actionCell.textContent = '—';
+      }
+
+      row.appendChild(actionCell);
+      $('clientsTable').appendChild(row);
+    }
+
+    $('tableMessage').textContent =
+      `${data.clients.length} registos encontrados.`;
+  } catch (error) {
+    $('tableMessage').textContent = error.message;
+  }
+}
+
+$('createButton').addEventListener('click', async () => {
+  $('createButton').disabled = true;
+  $('createMessage').textContent = 'A criar código...';
+
+  try {
+    const data = await api('/api/admin/codes', {
+      method: 'POST'
+    });
+
+    lastCode = data.code;
+
+    $('newCode').textContent = data.code;
+    $('copyButton').classList.remove('hidden');
+    $('createMessage').textContent =
+      'Código criado. Copia-o e entrega-o ao cliente.';
+
+    await refreshClients();
+  } catch (error) {
+    $('createMessage').textContent = error.message;
+  } finally {
+    $('createButton').disabled = false;
+  }
+});
+
+$('copyButton').addEventListener('click', async () => {
+  if (!lastCode) return;
+
+  try {
+    await navigator.clipboard.writeText(lastCode);
+    $('createMessage').textContent = 'Código copiado.';
+  } catch {
+    $('createMessage').textContent = 'Não foi possível copiar automaticamente.';
+  }
+});
+
+$('refreshButton').addEventListener('click', refreshClients);
+</script>
+</body>
+</html>
