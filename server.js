@@ -270,6 +270,46 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   }
 });
 
+// ADMIN: apagar encomenda do histórico
+app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('DELETE FROM orders WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível apagar a encomenda.' });
+  }
+});
+
+// ADMIN: apagar código sem eliminar encomendas
+app.delete('/api/admin/codes/:id', requireAdmin, async (req, res) => {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const client = await db.query('SELECT id FROM clients WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (!client.rowCount) {
+      await db.query('ROLLBACK');
+      return res.status(404).json({ error: 'Código não encontrado.' });
+    }
+    const orders = await db.query('SELECT COUNT(*)::int AS total FROM orders WHERE client_id = $1', [req.params.id]);
+    if (orders.rows[0].total > 0) {
+      await db.query('ROLLBACK');
+      return res.status(409).json({ error: 'Este código tem encomendas associadas. Apaga primeiro essas encomendas no histórico.' });
+    }
+    await db.query('DELETE FROM client_tasks WHERE client_id = $1', [req.params.id]);
+    await db.query('DELETE FROM clients WHERE id = $1', [req.params.id]);
+    await db.query('COMMIT');
+    res.json({ success: true });
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível apagar o código.' });
+  } finally {
+    db.release();
+  }
+});
+
 // ADMIN: atualizar estado de uma encomenda
 app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
   try {
