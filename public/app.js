@@ -405,7 +405,7 @@ async function loadPreview(taskId) {
   currentPreviewUrl = URL.createObjectURL(modelBlob);
 
   currentTaskId = taskId;
-  approvalForm?.classList.remove("hidden");
+  if (submitApprovalButton) submitApprovalButton.disabled = false;
   modelViewer.src = currentPreviewUrl;
   modelViewer.classList.remove("hidden");
   viewerEmpty?.classList.add("hidden");
