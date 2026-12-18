@@ -4,64 +4,196 @@ import express from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import pg from 'pg';
 
+const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const app = express();
 
+const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 }
 });
 
 const API = 'https://api.meshy.ai/openapi/v2';
+const MAX_USES = 2;
 
+if (!process.env.DATABASE_URL) {
+  throw new Error('Falta configurar DATABASE_URL.');
+}
+
+if (!process.env.MESHY_API_KEY) {
+  throw new Error('Falta configurar MESHY_API_KEY.');
+}
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
+
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Chave API da Meshy
 function apiHeaders() {
-  if (!process.env.MESHY_API_KEY) {
-    const err = new Error(
-      'Falta configurar a chave MESHY_API_KEY.'
-    );
-    err.status = 503;
-    throw err;
-  }
-
   return {
     Authorization: `Bearer ${process.env.MESHY_API_KEY}`
   };
 }
 
+function hashCode(code) {
+  return crypto
+    .createHash('sha256')
+    .update(code.trim().toUpperCase())
+    .digest('hex');
+}
+
+// Criar tabela automaticamente
+async function initializeDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS clients (
+      id SERIAL PRIMARY KEY,
+      code_hash TEXT UNIQUE NOT NULL,
+      generations_used INTEGER NOT NULL DEFAULT 0,
+      max_generations INTEGER NOT NULL DEFAULT 2,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  console.log('Base de dados preparada.');
+}
+
 // Verificar servidor
 app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    configured: Boolean(process.env.MESHY_API_KEY)
-  });
+  res.json({ ok: true, configured: true });
 });
 
-// Iniciar geração 3D
-app.post('/api/generate', upload.single('image'), async (req, res) => {
+// Consultar utilizações de um código
+app.post('/api/access/check', async (req, res) => {
   try {
-    const headers = apiHeaders();
+    const code = String(req.body.code || '').trim();
 
-    if (!req.file) {
-      return res.status(400).json({
-        error: 'Seleciona uma imagem primeiro.'
-      });
+    if (!code) {
+      return res.status(400).json({ error: 'Introduz o código de acesso.' });
     }
 
-    const allowed = [
-      'image/jpeg',
-      'image/png',
-      'image/webp'
-    ];
+    const result = await pool.query(
+      `SELECT generations_used, max_generations
+       FROM clients WHERE code_hash = $1`,
+      [hashCode(code)]
+    );
+
+    if (!result.rowCount) {
+      return res.status(403).json({ error: 'Código de acesso inválido.' });
+    }
+
+    const client = result.rows[0];
+    const remaining = client.max_generations - client.generations_used;
+
+    res.json({
+      valid: remaining > 0,
+      remaining: Math.max(0, remaining),
+      limit: client.max_generations
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Erro ao verificar o código.' });
+  }
+});
+
+// Criar código de cliente — protegido por ADMIN_SECRET
+app.post('/api/admin/codes', async (req, res) => {
+  try {
+    const secret = req.headers['x-admin-secret'];
+
+    if (!process.env.ADMIN_SECRET ||
+        secret !== process.env.ADMIN_SECRET) {
+      return res.status(401).json({ error: 'Não autorizado.' });
+    }
+
+    const code = '3D-' +
+      crypto.randomBytes(4).toString('hex').toUpperCase();
+
+    await pool.query(
+      `INSERT INTO clients (code_hash, max_generations)
+       VALUES ($1, $2)`,
+      [hashCode(code), MAX_USES]
+    );
+
+    res.json({
+      success: true,
+      code,
+      generations: MAX_USES
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Não foi possível criar o código.' });
+  }
+});
+
+// Iniciar geração
+app.post('/api/generate', upload.single('image'), async (req, res) => {
+  const db = await pool.connect();
+  let reserved = false;
+  let clientId = null;
+
+  try {
+    const code = String(req.body.code || '').trim();
+
+    if (!code) {
+      return res.status(403).json({ error: 'Introduz o código de acesso.' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: 'Seleciona uma imagem primeiro.' });
+    }
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 
     if (!allowed.includes(req.file.mimetype)) {
       return res.status(400).json({
         error: 'Formato não suportado. Usa JPG, PNG ou WEBP.'
       });
     }
+
+    // Reservar uma utilização de forma segura
+    await db.query('BEGIN');
+
+    const result = await db.query(
+      `SELECT id, generations_used, max_generations
+       FROM clients
+       WHERE code_hash = $1
+       FOR UPDATE`,
+      [hashCode(code)]
+    );
+
+    if (!result.rowCount) {
+      await db.query('ROLLBACK');
+      return res.status(403).json({ error: 'Código inválido.' });
+    }
+
+    const client = result.rows[0];
+
+    if (client.generations_used >= client.max_generations) {
+      await db.query('ROLLBACK');
+      return res.status(403).json({
+        error: 'Atingiste o limite de 2 gerações. Contacta a 3D.Design.'
+      });
+    }
+
+    clientId = client.id;
+
+    await db.query(
+      `UPDATE clients
+       SET generations_used = generations_used + 1
+       WHERE id = $1`,
+      [clientId]
+    );
+
+    await db.query('COMMIT');
+    reserved = true;
 
     const dataUri =
       `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
@@ -72,7 +204,7 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
         ? 'meshy-t2.5'
         : 'meshy-7.5',
       should_texture: req.body.texture !== 'false',
-      target_formats: ['glb', 'stl', 'obj'],
+      target_formats: ['glb'],
       image_enhancement: true,
       auto_size: true,
       origin_at: 'bottom'
@@ -85,7 +217,7 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
     const response = await fetch(`${API}/image-to-3d`, {
       method: 'POST',
       headers: {
-        ...headers,
+        ...apiHeaders(),
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(body)
@@ -94,11 +226,9 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      return res.status(response.status).json({
-        error: data.message || data.error ||
-          'Não foi possível iniciar a geração.',
-        details: data
-      });
+      throw new Error(
+        data.message || data.error || 'Erro na geração Meshy.'
+      );
     }
 
     res.json({
@@ -107,13 +237,32 @@ app.post('/api/generate', upload.single('image'), async (req, res) => {
     });
 
   } catch (error) {
-    res.status(error.status || 500).json({
+    console.error(error);
+
+    // Devolver a utilização se a geração não tiver sido iniciada
+    if (reserved && clientId !== null) {
+      try {
+        await pool.query(
+          `UPDATE clients
+           SET generations_used = GREATEST(0, generations_used - 1)
+           WHERE id = $1`,
+          [clientId]
+        );
+      } catch (refundError) {
+        console.error('Erro ao devolver utilização:', refundError);
+      }
+    }
+
+    res.status(500).json({
       error: error.message || 'Erro interno.'
     });
+
+  } finally {
+    db.release();
   }
 });
 
-// Consultar estado da geração
+// Consultar tarefa
 app.get('/api/task/:id', async (req, res) => {
   try {
     const response = await fetch(
@@ -125,7 +274,7 @@ app.get('/api/task/:id', async (req, res) => {
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: data.message || 'Não foi possível consultar a tarefa.'
+        error: data.message || 'Erro ao consultar tarefa.'
       });
     }
 
@@ -136,31 +285,25 @@ app.get('/api/task/:id', async (req, res) => {
       error: data.task_error?.message || null,
       output: data.output ? {
         thumbnail: data.output.thumbnail_url || null,
-        models: data.output.model_urls || {},
+        models: {
+          glb: data.output.model_urls?.glb || null
+        },
         faceCount: data.output.face_count || null
       } : null
     });
 
   } catch (error) {
-    res.status(error.status || 500).json({
+    res.status(500).json({
       error: error.message || 'Erro ao consultar tarefa.'
     });
   }
 });
 
-// Descarregar modelos através do nosso servidor
-app.get('/api/task/:id/model/:format', async (req, res) => {
+// Entregar modelo GLB através do nosso servidor
+app.get('/api/task/:id/model/glb', async (req, res) => {
   try {
-    const { id, format } = req.params;
-
-    if (!['glb', 'stl', 'obj'].includes(format)) {
-      return res.status(400).json({
-        error: 'Formato não suportado.'
-      });
-    }
-
     const response = await fetch(
-      `${API}/tasks/${encodeURIComponent(id)}`,
+      `${API}/tasks/${encodeURIComponent(req.params.id)}`,
       { headers: apiHeaders() }
     );
 
@@ -168,15 +311,15 @@ app.get('/api/task/:id/model/:format', async (req, res) => {
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: 'Não foi possível consultar o modelo na Meshy.'
+        error: 'Não foi possível consultar o modelo.'
       });
     }
 
-    const modelUrl = data.output?.model_urls?.[format];
+    const modelUrl = data.output?.model_urls?.glb;
 
     if (!modelUrl) {
       return res.status(404).json({
-        error: `Modelo ${format.toUpperCase()} ainda não disponível.`
+        error: 'Modelo ainda não disponível.'
       });
     }
 
@@ -184,32 +327,18 @@ app.get('/api/task/:id/model/:format', async (req, res) => {
 
     if (!modelResponse.ok) {
       return res.status(502).json({
-        error: 'Não foi possível descarregar o modelo da Meshy.'
+        error: 'Não foi possível carregar o modelo.'
       });
     }
 
-    const contentTypes = {
-      glb: 'model/gltf-binary',
-      stl: 'model/stl',
-      obj: 'text/plain'
-    };
-
-    res.setHeader('Content-Type', contentTypes[format]);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="modelo.${format}"`
-    );
+    res.setHeader('Content-Type', 'model/gltf-binary');
     res.setHeader('Cache-Control', 'private, max-age=3600');
 
-    const buffer = Buffer.from(
-      await modelResponse.arrayBuffer()
-    );
-
-    res.send(buffer);
+    res.send(Buffer.from(await modelResponse.arrayBuffer()));
 
   } catch (error) {
     res.status(500).json({
-      error: error.message || 'Erro ao carregar o modelo.'
+      error: error.message || 'Erro ao carregar modelo.'
     });
   }
 });
@@ -220,10 +349,15 @@ app.get('*', (_req, res) => {
 });
 
 // Iniciar servidor
-const port = Number(process.env.PORT || 3000);
+initializeDatabase()
+  .then(() => {
+    const port = Number(process.env.PORT || 3000);
 
-app.listen(port, () => {
-  console.log(
-    `3D.Design Image to 3D disponível na porta ${port}`
-  );
-});
+    app.listen(port, () => {
+      console.log(`3D.Design ativo na porta ${port}`);
+    });
+  })
+  .catch(error => {
+    console.error('Erro ao iniciar a base de dados:', error);
+    process.exit(1);
+  });
