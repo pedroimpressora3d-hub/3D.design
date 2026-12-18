@@ -72,6 +72,9 @@ function updateGenerationStatus(remaining, limit = 2) {
       `Gerações disponíveis: ${remainingGenerations} de ${limit}.`;
   }
 
+  const exhaustedNotice = $("exhaustedNotice");
+  if (exhaustedNotice) exhaustedNotice.classList.toggle("hidden", remainingGenerations > 0);
+
   updateGenerateButton();
 }
 
