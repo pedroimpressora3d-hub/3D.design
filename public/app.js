@@ -136,12 +136,68 @@ async function login() {
       "Acesso autorizado."
     );
 
+    await loadClientOrders();
     updateGenerateButton();
   } catch (error) {
     clientToken = null;
     showMessage(accessMessage, error.message, true);
   } finally {
     accessButton.disabled = false;
+  }
+}
+
+async function loadClientOrders() {
+  const container = $("clientOrders");
+  if (!container) return;
+  container.innerHTML = '<p class="client-orders-empty">A carregar as tuas encomendas...</p>';
+  try {
+    const response = await fetch("/api/client/orders", { headers: authHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Não foi possível carregar as encomendas.");
+    if (!Array.isArray(data.orders) || data.orders.length === 0) {
+      container.innerHTML = '<p class="client-orders-empty">Ainda não tens encomendas registadas.</p>';
+      return;
+    }
+    container.innerHTML = "";
+    for (const order of data.orders) {
+      const card = document.createElement("article");
+      card.className = "client-order-card";
+      const title = document.createElement("h3");
+      title.textContent = order.project_name || "Encomenda";
+      card.appendChild(title);
+      const status = document.createElement("span");
+      status.className = "client-order-status";
+      status.textContent = order.status || "Pendente";
+      card.appendChild(status);
+      const meta = document.createElement("div");
+      meta.className = "client-order-meta";
+      const created = order.created_at ? new Date(order.created_at).toLocaleDateString("pt-PT") : "—";
+      const deadline = order.deadline ? new Date(order.deadline + "T00:00:00").toLocaleDateString("pt-PT") : "Por definir";
+      ["N.º da encomenda: " + order.id, "Data do pedido: " + created, "Prazo pretendido: " + deadline].forEach(value => {
+        const line = document.createElement("span");
+        line.textContent = value;
+        meta.appendChild(line);
+      });
+      card.appendChild(meta);
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Ver detalhes";
+      details.appendChild(summary);
+      [["Nome", order.customer_name], ["Contacto", order.customer_phone], ["Email", order.customer_email], ["Observações", order.customer_notes]].forEach(([label, value]) => {
+        if (!value) return;
+        const line = document.createElement("p");
+        line.textContent = label + ": " + value;
+        details.appendChild(line);
+      });
+      card.appendChild(details);
+      container.appendChild(card);
+    }
+  } catch (error) {
+    container.innerHTML = "";
+    const message = document.createElement("p");
+    message.className = "client-orders-empty";
+    message.textContent = error.message;
+    container.appendChild(message);
   }
 }
 
