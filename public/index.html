@@ -10,6 +10,16 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+  .approval-form{margin-top:18px;padding:18px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(255,255,255,.035)}
+  .approval-form h3{margin:0 0 6px}.approval-form p{color:#aaa;font-size:13px}
+  .approval-form label{display:block;margin:13px 0;font-size:13px;color:#ccc}
+  .approval-form input,.approval-form textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border:1px solid #444;border-radius:8px;background:#17191e;color:#fff;font:inherit}
+  .upload-status{margin-top:16px;padding:16px;border-radius:10px;background:#202630;border:1px solid #40516a}
+  .upload-status p,.upload-status small{color:#c3ccd8;font-size:13px}
+  .upload-spinner{width:26px;height:26px;border:3px solid #65758b;border-top-color:#fff;border-radius:50%;animation:approval-spin 1s linear infinite;margin-bottom:12px}
+  @keyframes approval-spin{to{transform:rotate(360deg)}}
+  </style>
 
   <style>
     .access-panel {
@@ -183,9 +193,23 @@
             </div>
           </div>
 
-          <button class="generate hidden" id="submitApproval" type="button">
-            Enviar para aprovação <span class="arrow">→</span>
-          </button>
+          <div class="approval-form hidden" id="approvalForm">
+            <h3>Dados da encomenda</h3>
+            <p>Preenche os teus dados para identificarmos o pedido.</p>
+            <label>Nome<input id="customerName" type="text" autocomplete="name" required></label>
+            <label>Contacto<input id="customerPhone" type="tel" autocomplete="tel" required></label>
+            <label>Email<input id="customerEmail" type="email" autocomplete="email" required></label>
+            <label>Data limite para entrega<input id="deadline" type="date" required></label>
+            <label>Observações<textarea id="customerNotes" rows="3" placeholder="Detalhes ou pedidos especiais (opcional)"></textarea></label>
+            <button class="generate" id="submitApproval" type="button">Enviar encomenda para aprovação <span class="arrow">→</span></button>
+            <div class="upload-status hidden" id="uploadStatus" role="status" aria-live="polite">
+              <div class="upload-spinner"></div>
+              <b id="uploadTitle">A preparar o envio...</b>
+              <p id="uploadText">Não feches esta página enquanto guardamos os ficheiros.</p>
+              <div class="progress-track"><i id="uploadBar"></i></div>
+              <small>O envio pode demorar alguns minutos.</small>
+            </div>
+          </div>
 
           <div class="notice" id="notice" role="status">
             Os modelos gerados devem ser verificados pela 3D.Design antes da impressão.
