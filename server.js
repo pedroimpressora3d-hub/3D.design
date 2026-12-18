@@ -32,9 +32,30 @@ app.use(express.json());
 
 async function callApprovalScript(data) {
   if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) throw new Error('O serviço de email não está configurado.');
-  const response = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, secret: process.env.GOOGLE_APPS_SCRIPT_SECRET }), redirect: 'follow' });
-  const raw = await response.text(); let result; try { result = JSON.parse(raw); } catch { throw new Error('Resposta inesperada do Google Apps Script.'); }
-  if (!response.ok || !result.success) throw new Error(result.error || 'O serviço de email não confirmou o envio.'); return result;
+  const response = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...data, secret: process.env.GOOGLE_APPS_SCRIPT_SECRET }),
+    redirect: 'follow'
+  });
+  const raw = await response.text();
+  let result;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    console.error('Resposta não JSON do Apps Script:', {
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      finalUrl: response.url,
+      bodyStart: raw.slice(0, 1200)
+    });
+    throw new Error('O Google Apps Script devolveu uma resposta que não é JSON. Verifica os registos do Render.');
+  }
+  if (!response.ok || !result.success) {
+    console.error('Apps Script recusou o pedido:', { status: response.status, result });
+    throw new Error(result.error || 'O serviço de email não confirmou o envio.');
+  }
+  return result;
 }
 app.use(express.static(path.join(__dirname, 'public')));
 
