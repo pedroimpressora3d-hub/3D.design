@@ -184,6 +184,21 @@ async function loadClientOrders() {
         meta.appendChild(line);
       });
       card.appendChild(meta);
+      const history = Array.isArray(order.status_history) ? order.status_history : [];
+      if (history.length) {
+        const historyDetails = document.createElement("details");
+        historyDetails.style.marginTop = "10px";
+        const historySummary = document.createElement("summary");
+        historySummary.textContent = "Histórico de estados";
+        historyDetails.appendChild(historySummary);
+        for (const entry of history) {
+          const line = document.createElement("p");
+          const when = entry.changed_at ? new Date(entry.changed_at).toLocaleString("pt-PT") : "Data indisponível";
+          line.textContent = when + " — " + entry.status;
+          historyDetails.appendChild(line);
+        }
+        card.appendChild(historyDetails);
+      }
       const details = document.createElement("details");
       const summary = document.createElement("summary");
       summary.textContent = "Ver detalhes";
