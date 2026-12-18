@@ -181,8 +181,8 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_selected_option INTEGER`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decided_at TIMESTAMPTZ`);
-  await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+  await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
@@ -198,6 +198,7 @@ async function initializeDatabase() {
     WHERE o.id IS NULL
     ON CONFLICT (task_id) DO NOTHING
   `);
+  await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
   console.log('Base de dados preparada.');
 }
 
