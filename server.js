@@ -29,6 +29,13 @@ const pool = new Pool({
 });
 
 app.use(express.json());
+
+async function callApprovalScript(data) {
+  if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) throw new Error('O serviço de email não está configurado.');
+  const response = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, secret: process.env.GOOGLE_APPS_SCRIPT_SECRET }), redirect: 'follow' });
+  const raw = await response.text(); let result; try { result = JSON.parse(raw); } catch { throw new Error('Resposta inesperada do Google Apps Script.'); }
+  if (!response.ok || !result.success) throw new Error(result.error || 'O serviço de email não confirmou o envio.'); return result;
+}
 app.use(express.static(path.join(__dirname, 'public')));
 
 function hashCode(code) {
@@ -168,6 +175,7 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ALTER COLUMN customer_email DROP NOT NULL`);
   await pool.query(`ALTER TABLE orders ALTER COLUMN deadline DROP NOT NULL`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS legacy BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_options JSONB`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_token_hash TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
@@ -265,7 +273,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, project_name, customer_name, customer_phone, customer_email,
-             customer_notes, deadline, status, created_at, updated_at, legacy
+             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy
       FROM orders WHERE client_id = $1 ORDER BY created_at DESC
     `, [req.clientId]);
     res.json({ orders: result.rows });
@@ -281,7 +289,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
     const result = await pool.query(`
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
-             deadline, status, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at
+             deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at
       FROM orders
       ORDER BY created_at DESC
     `);
@@ -765,7 +773,8 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       phone: String(req.body.customerPhone || '').trim(),
       email: String(req.body.customerEmail || '').trim(),
       notes: String(req.body.customerNotes || '').trim(),
-      deadline: String(req.body.deadline || '').trim()
+      deadline: String(req.body.deadline || '').trim(),
+      quantity: Number(req.body.quantity || 1)
     };
     if (!customer.name || !customer.phone || !customer.email || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email e data limite de entrega.' });
@@ -773,6 +782,8 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
       return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
     }
+
+    if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) return res.status(400).json({ error: 'Indica um número de unidades válido (1 a 10000).' });
 
     const taskResponse = await fetch(
       `${API}/tasks/${encodeURIComponent(req.params.id)}`,
@@ -823,6 +834,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
       clientId: String(ownership.rows[0].code_label || req.clientId),
       customer,
+      quantity: customer.quantity,
       projectName: safeName(req.body.projectName || 'Modelo 3D'),
       taskId: req.params.id,
       createdAt: new Date().toISOString(),
@@ -868,8 +880,8 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       INSERT INTO orders (
         client_id, code_label, task_id, project_name,
         customer_name, customer_phone, customer_email,
-        customer_notes, deadline, drive_url
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        customer_notes, deadline, quantity, drive_url
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
       ON CONFLICT (task_id) DO NOTHING
     `, [
       req.clientId,
@@ -881,12 +893,14 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       customer.email,
       customer.notes,
       customer.deadline,
+      customer.quantity,
       result.folderUrl || result.driveUrl || null
     ]);
 
     res.json({
       success: true,
-      message: 'Projeto enviado para aprovação com sucesso. Foi enviada uma confirmação ao cliente.'
+      message: 'Projeto enviado para aprovação com sucesso. Foi enviada uma confirmação ao cliente.',
+      driveUrl: result.folderUrl || result.driveUrl || null
     });
   } catch (error) {
     console.error('Erro no envio para aprovação:', error);
