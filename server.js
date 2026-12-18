@@ -176,7 +176,7 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
-  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar'))`);
+  await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`
     INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
       customer_phone, customer_email, customer_notes, deadline, status, legacy, created_at, updated_at)
