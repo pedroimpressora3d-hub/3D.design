@@ -99,6 +99,7 @@
           <thead>
             <tr>
               <th>Código</th>
+              <th>Código</th>
               <th>ID</th>
               <th>Utilizações</th>
               <th>Limite</th>
@@ -239,6 +240,7 @@ $('createButton').addEventListener('click', async () => {
     lastCode = data.code;
 
     $('newCode').textContent = data.code;
+    $('customCode').value = '';
     $('customCode').value = '';
     $('copyButton').classList.remove('hidden');
     $('createMessage').textContent =
