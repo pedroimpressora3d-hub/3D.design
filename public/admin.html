@@ -120,7 +120,7 @@
         <div class="panel"><strong id="countTotal">0</strong><p>Total</p></div>
         <div class="panel"><strong id="countPending">0</strong><p>Pendentes</p></div>
         <div class="panel"><strong id="countReview">0</strong><p>Em análise</p></div>
-        <div class="panel"><strong id="countApproved">0</strong><p>Aprovadas</p></div>
+        <div class="panel"><strong id="countApproved">0</strong><p>Orçamentos enviados</p></div>
         <div class="panel"><strong id="countDone">0</strong><p>Concluídas</p></div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
@@ -129,7 +129,8 @@
           <option value="">Todos os estados</option>
           <option value="Pendente">Pendente</option>
           <option value="Em análise">Em análise</option>
-          <option value="Aprovado">Aprovado</option>
+          <option value="Orçamento enviado">Orçamento enviado</option>
+          <option value="Novo orçamento enviado">Novo orçamento enviado</option>
           <option value="Concluído">Concluído</option>
           <option value="Orçamento aceite">Orçamento aceite</option>
           <option value="Orçamento recusado">Orçamento recusado</option>
@@ -338,7 +339,7 @@ function renderOrderStats() {
   $('countTotal').textContent = allOrders.length;
   $('countPending').textContent = allOrders.filter(o => o.status === 'Pendente').length;
   $('countReview').textContent = allOrders.filter(o => o.status === 'Em análise').length;
-  $('countApproved').textContent = allOrders.filter(o => o.status === 'Aprovado').length;
+  $('countApproved').textContent = allOrders.filter(o => o.status === 'Orçamento enviado').length;
   $('countDone').textContent = allOrders.filter(o => o.status === 'Concluído').length;
 }
 
@@ -375,7 +376,7 @@ function renderOrders() {
     select.style.width = 'auto';
     select.style.minWidth = '125px';
     select.style.margin = '0';
-    for (const status of ['Pendente', 'Em análise', 'Aprovado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado']) {
+    for (const status of ['Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado']) {
       const option = document.createElement('option');
       option.value = status;
       option.textContent = status;
@@ -409,10 +410,10 @@ function renderOrders() {
       link.href = order.drive_url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Abrir Drive';
+      link.textContent = 'Abrir ficheiros';
       filesCell.appendChild(link);
     } else {
-      filesCell.textContent = 'Indisponível';
+      filesCell.textContent = 'Sem ligação guardada';
     }
     row.appendChild(filesCell);
 
@@ -431,6 +432,21 @@ function renderOrders() {
       const heading = document.createElement('strong');
       heading.textContent = order.legacy ? 'Registo antigo — dados por completar' : 'Dados completos do pedido';
       detailCell.appendChild(heading);
+      const history = Array.isArray(order.status_history) ? order.status_history : [];
+      const historyHeading = document.createElement('h4');
+      historyHeading.textContent = 'Histórico de estados';
+      historyHeading.style.margin = '18px 0 8px';
+      detailCell.appendChild(historyHeading);
+      if (history.length) {
+        for (const entry of history) {
+          const p = document.createElement('p');
+          const when = entry.changed_at ? new Date(entry.changed_at).toLocaleString('pt-PT') : 'Data indisponível';
+          p.textContent = when + ' — ' + entry.status;
+          detailCell.appendChild(p);
+        }
+      } else {
+        const p = document.createElement('p'); p.textContent = 'Ainda sem histórico de alterações.'; detailCell.appendChild(p);
+      }
       const lines = [
         'Email: ' + (order.customer_email || 'Por preencher'),
         'Telefone: ' + (order.customer_phone || 'Por preencher'),
