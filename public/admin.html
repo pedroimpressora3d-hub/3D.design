@@ -131,6 +131,8 @@
           <option value="Em análise">Em análise</option>
           <option value="Orçamento enviado">Orçamento enviado</option>
           <option value="Novo orçamento enviado">Novo orçamento enviado</option>
+          <option value="Em produção">Em produção</option>
+          <option value="Enviado">Enviado</option>
           <option value="Concluído">Concluído</option>
           <option value="Orçamento aceite">Orçamento aceite</option>
           <option value="Orçamento recusado">Orçamento recusado</option>
@@ -376,7 +378,7 @@ function renderOrders() {
     select.style.width = 'auto';
     select.style.minWidth = '125px';
     select.style.margin = '0';
-    for (const status of ['Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado']) {
+    for (const status of ['Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Em produção', 'Enviado', 'Concluído', 'Orçamento aceite', 'Orçamento recusado']) {
       const option = document.createElement('option');
       option.value = status;
       option.textContent = status;
