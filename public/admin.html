@@ -65,6 +65,14 @@
     td button { width: auto; padding: 8px 12px; margin: 0; }
     .danger { background: #743d3d; color: white; }
     .hidden { display: none; }
+    .calc-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+    .calc-grid label { display:block; color:#bbb; font-size:13px; margin-top:8px; }
+    .calc-grid input { margin-top:6px; }
+    .calc-results { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:18px; }
+    .calc-result { background:#101114; border:1px solid #34363e; border-radius:9px; padding:14px; }
+    .calc-result span { display:block; color:#aaa; font-size:12px; margin-bottom:7px; }
+    .calc-result strong { font-size:20px; }
+    .calc-note { color:#aaa; font-size:13px; }
   </style>
 </head>
 <body>
@@ -110,6 +118,34 @@
         </table>
       </div>
       <div class="message" id="tableMessage"></div>
+    </div>
+
+    <div class="panel" id="costCalculator">
+      <h2>Calculadora de custos de impressão 3D</h2>
+      <p>Calcula o custo de produção e o preço sugerido ao cliente. A margem está definida em 100% sobre o custo.</p>
+      <div class="calc-grid">
+        <div><label for="calcName">Nome da peça / projeto</label><input id="calcName" type="text" placeholder="Ex.: Suporte personalizado"></div>
+        <div><label for="calcQuantity">Quantidade de peças</label><input id="calcQuantity" type="number" min="1" step="1" value="1"></div>
+        <div><label for="calcGrams">Filamento por peça (gramas)</label><input id="calcGrams" type="number" min="0" step="0.1" placeholder="Ex.: 45"></div>
+        <div><label for="calcHours">Horas de impressão por peça</label><input id="calcHours" type="number" min="0" step="0.1" placeholder="Ex.: 2.5"></div>
+        <div><label for="calcSpoolPrice">Preço do rolo (€)</label><input id="calcSpoolPrice" type="number" min="0" step="0.01" value="20"></div>
+        <div><label for="calcSpoolGrams">Peso do rolo (gramas)</label><input id="calcSpoolGrams" type="number" min="1" step="1" value="1000"></div>
+        <div><label for="calcWatts">Consumo médio da impressora (W)</label><input id="calcWatts" type="number" min="0" step="1" value="100"></div>
+        <div><label for="calcKwhPrice">Preço eletricidade (€/kWh)</label><input id="calcKwhPrice" type="number" min="0" step="0.001" value="0.25"></div>
+        <div><label for="calcOther">Outros custos por peça (€)</label><input id="calcOther" type="number" min="0" step="0.01" value="0"></div>
+      </div>
+      <div class="calc-results">
+        <div class="calc-result"><span>Custo de filamento</span><strong id="calcFilamentCost">0,00 €</strong></div>
+        <div class="calc-result"><span>Custo de eletricidade</span><strong id="calcElectricCost">0,00 €</strong></div>
+        <div class="calc-result"><span>Outros custos</span><strong id="calcOtherCost">0,00 €</strong></div>
+        <div class="calc-result"><span>Custo total de produção</span><strong id="calcTotalCost">0,00 €</strong></div>
+        <div class="calc-result"><span>Lucro estimado (100%)</span><strong id="calcProfit">0,00 €</strong></div>
+        <div class="calc-result"><span>Preço sugerido por peça</span><strong id="calcUnitPrice">0,00 €</strong></div>
+        <div class="calc-result"><span>Preço sugerido total</span><strong id="calcGrandPrice">0,00 €</strong></div>
+      </div>
+      <p class="calc-note" id="calcSummary">Introduz os gramas e o tempo de impressão para calcular.</p>
+      <button id="copyCalcQuote" type="button">Copiar resumo para enviar ao cliente</button>
+      <div class="message" id="calcMessage"></div>
     </div>
 
     <div class="panel">
@@ -558,6 +594,69 @@ async function refreshOrders() {
     $('ordersMessage').textContent = error.message;
   }
 }
+
+// Calculadora de custos: margem fixa de 100% sobre o custo total.
+const calcIds = ['calcName','calcQuantity','calcGrams','calcHours','calcSpoolPrice','calcSpoolGrams','calcWatts','calcKwhPrice','calcOther'];
+const calcFields = Object.fromEntries(calcIds.map(id => [id, $(id)]));
+let latestCalc = null;
+const euro = value => Number(value || 0).toLocaleString('pt-PT', { style:'currency', currency:'EUR' });
+
+function calculatePrintCost() {
+  const v = Object.fromEntries(calcIds.map(id => [id, Number(calcFields[id].value) || 0]));
+  const quantity = Math.max(1, Math.floor(v.calcQuantity));
+  const filamentPerPiece = v.calcSpoolGrams > 0 ? v.calcGrams * v.calcSpoolPrice / v.calcSpoolGrams : 0;
+  const electricityPerPiece = v.calcHours * (v.calcWatts / 1000) * v.calcKwhPrice;
+  const otherPerPiece = v.calcOther;
+  const unitCost = filamentPerPiece + electricityPerPiece + otherPerPiece;
+  const totalCost = unitCost * quantity;
+  const unitProfit = unitCost; // 100% de margem sobre o custo (markup).
+  const unitPrice = unitCost * 2;
+  const grandPrice = unitPrice * quantity;
+  const totalHours = v.calcHours * quantity;
+  const totalGrams = v.calcGrams * quantity;
+
+  $('calcFilamentCost').textContent = euro(filamentPerPiece * quantity);
+  $('calcElectricCost').textContent = euro(electricityPerPiece * quantity);
+  $('calcOtherCost').textContent = euro(otherPerPiece * quantity);
+  $('calcTotalCost').textContent = euro(totalCost);
+  $('calcProfit').textContent = euro(totalCost);
+  $('calcUnitPrice').textContent = euro(unitPrice);
+  $('calcGrandPrice').textContent = euro(grandPrice);
+  $('calcSummary').textContent = `Total: ${quantity} peça(s) · ${totalGrams.toLocaleString('pt-PT')} g de filamento · ${totalHours.toLocaleString('pt-PT')} h de impressão. Margem aplicada: 100% sobre o custo.`;
+  latestCalc = {
+    name: calcFields.calcName.value.trim() || 'Peça personalizada',
+    quantity, grams: totalGrams, hours: totalHours,
+    filament: filamentPerPiece * quantity,
+    electricity: electricityPerPiece * quantity,
+    other: otherPerPiece * quantity,
+    cost: totalCost, profit: totalCost, unitPrice, grandPrice
+  };
+}
+
+calcIds.forEach(id => calcFields[id].addEventListener('input', calculatePrintCost));
+$('copyCalcQuote').addEventListener('click', async () => {
+  calculatePrintCost();
+  const q = latestCalc;
+  const summary = [
+    '3D.Design — Estimativa de impressão 3D',
+    'Projeto: ' + q.name,
+    'Quantidade: ' + q.quantity,
+    'Filamento: ' + q.grams.toLocaleString('pt-PT') + ' g',
+    'Tempo estimado de impressão: ' + q.hours.toLocaleString('pt-PT') + ' h',
+    'Custo estimado de produção: ' + euro(q.cost),
+    'Preço por peça: ' + euro(q.unitPrice),
+    'Total estimado: ' + euro(q.grandPrice),
+    '',
+    'Orçamento sujeito a confirmação após análise do projeto.'
+  ].join('\\n');
+  try {
+    await navigator.clipboard.writeText(summary);
+    $('calcMessage').textContent = 'Resumo copiado. Já podes colá-lo numa mensagem ao cliente.';
+  } catch {
+    $('calcMessage').textContent = summary;
+  }
+});
+calculatePrintCost();
 
 $('refreshButton').addEventListener('click', refreshClients);
 $('refreshOrdersButton').addEventListener('click', refreshOrders);
