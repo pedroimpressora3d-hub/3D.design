@@ -148,6 +148,7 @@ async function login() {
     );
 
     await loadClientOrders();
+    await loadClientGallery();
     updateGenerateButton();
   } catch (error) {
     clientToken = null;
@@ -221,6 +222,83 @@ async function loadClientOrders() {
         details.appendChild(line);
       });
       card.appendChild(details);
+      container.appendChild(card);
+    }
+  } catch (error) {
+    container.innerHTML = "";
+    const message = document.createElement("p");
+    message.className = "client-orders-empty";
+    message.textContent = error.message;
+    container.appendChild(message);
+  }
+}
+
+async function loadClientGallery() {
+  const container = $("clientGallery");
+  if (!container) return;
+  container.innerHTML = '<p class="client-orders-empty">A carregar a tua galeria...</p>';
+  try {
+    const response = await fetch("/api/client/generations", { headers: authHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Não foi possível carregar a galeria.");
+    const generations = Array.isArray(data.generations) ? data.generations : [];
+    if (!generations.length) {
+      container.innerHTML = '<p class="client-orders-empty">Ainda não fizeste nenhuma tentativa. As tuas imagens e projetos 3D aparecerão aqui.</p>';
+      return;
+    }
+    container.innerHTML = "";
+    for (const generation of generations) {
+      const card = document.createElement("article");
+      card.className = "client-generation-card";
+      const image = document.createElement("img");
+      image.className = "client-generation-image";
+      image.alt = "Imagem original da tentativa";
+      image.loading = "lazy";
+      if (generation.imageAvailable) {
+        try {
+          const imageResponse = await fetch(`/api/client/generations/${encodeURIComponent(generation.taskId)}/image`, { headers: authHeaders() });
+          if (imageResponse.ok) image.src = URL.createObjectURL(await imageResponse.blob());
+          else image.alt = "Imagem original indisponível";
+        } catch { image.alt = "Não foi possível carregar a imagem"; }
+      } else {
+        image.alt = "Imagem original não guardada nesta tentativa antiga";
+      }
+      card.appendChild(image);
+      const body = document.createElement("div");
+      body.className = "client-generation-body";
+      const title = document.createElement("h3");
+      title.textContent = generation.imageName || "Projeto 3D";
+      body.appendChild(title);
+      const meta = document.createElement("div");
+      meta.className = "client-generation-meta";
+      meta.textContent = "Data: " + (generation.createdAt ? new Date(generation.createdAt).toLocaleString("pt-PT") : "—");
+      body.appendChild(meta);
+      const state = document.createElement("span");
+      state.className = "client-generation-state";
+      state.textContent = generation.status + (generation.progress != null && !["SUCCEEDED","SUCCESS","FAILED","EXPIRED","CANCELED"].includes(String(generation.status).toUpperCase()) ? " · " + generation.progress + "%" : "");
+      body.appendChild(state);
+      const actions = document.createElement("div");
+      actions.className = "client-generation-actions";
+      const modelButton = document.createElement("button");
+      modelButton.type = "button";
+      modelButton.textContent = "Ver projeto 3D";
+      modelButton.disabled = !generation.modelReady;
+      modelButton.addEventListener("click", async () => {
+        modelButton.disabled = true;
+        modelButton.textContent = "A carregar...";
+        try {
+          await loadPreview(generation.taskId);
+          $("viewer")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch (error) {
+          showMessage(notice, error.message, true);
+        } finally {
+          modelButton.disabled = !generation.modelReady;
+          modelButton.textContent = "Ver projeto 3D";
+        }
+      });
+      actions.appendChild(modelButton);
+      body.appendChild(actions);
+      card.appendChild(body);
       container.appendChild(card);
     }
   } catch (error) {
