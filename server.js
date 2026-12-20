@@ -171,6 +171,10 @@ async function initializeDatabase() {
     )
   `);
 
+  await pool.query(`ALTER TABLE client_tasks ADD COLUMN IF NOT EXISTS image_data BYTEA`);
+  await pool.query(`ALTER TABLE client_tasks ADD COLUMN IF NOT EXISTS image_mime_type TEXT`);
+  await pool.query(`ALTER TABLE client_tasks ADD COLUMN IF NOT EXISTS image_name TEXT`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS orders (
       id SERIAL PRIMARY KEY,
@@ -304,6 +308,69 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
   } catch (error) {
     console.error('Erro ao consultar encomendas do cliente:', error);
     res.status(500).json({ error: 'Não foi possível consultar as tuas encomendas.' });
+  }
+});
+
+// CLIENTE: consultar tentativas e projetos 3D do próprio cliente
+app.get('/api/client/generations', requireClient, async (req, res) => {
+  try {
+    const saved = await pool.query(
+      `SELECT task_id, created_at, image_mime_type, image_name
+       FROM client_tasks WHERE client_id = $1 ORDER BY created_at DESC`,
+      [req.clientId]
+    );
+    const generations = await Promise.all(saved.rows.map(async row => {
+      let status = 'Indisponível';
+      let progress = null;
+      let modelReady = false;
+      let thumbnail = null;
+      try {
+        const response = await fetch(`${API}/tasks/${encodeURIComponent(row.task_id)}`, { headers: apiHeaders() });
+        const task = await response.json().catch(() => ({}));
+        if (response.ok) {
+          status = task.status || status;
+          progress = task.progress ?? null;
+          modelReady = Boolean(task.output?.model_urls?.glb);
+          thumbnail = task.output?.thumbnail_url || null;
+        }
+      } catch (error) {
+        console.error('Erro ao consultar tarefa da galeria:', row.task_id, error.message);
+      }
+      return {
+        taskId: row.task_id,
+        createdAt: row.created_at,
+        imageName: row.image_name || 'Imagem de referência',
+        status,
+        progress,
+        modelReady,
+        thumbnail,
+        imageAvailable: Boolean(row.image_mime_type)
+      };
+    }));
+    res.json({ generations });
+  } catch (error) {
+    console.error('Erro ao consultar galeria do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível carregar a tua galeria.' });
+  }
+});
+
+// CLIENTE: imagem original de uma tentativa, protegida por sessão e propriedade
+app.get('/api/client/generations/:id/image', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT image_data, image_mime_type FROM client_tasks
+       WHERE client_id = $1 AND task_id = $2`,
+      [req.clientId, req.params.id]
+    );
+    if (!result.rowCount || !result.rows[0].image_data) {
+      return res.status(404).json({ error: 'Imagem desta tentativa não encontrada.' });
+    }
+    res.setHeader('Content-Type', result.rows[0].image_mime_type || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.rows[0].image_data);
+  } catch (error) {
+    console.error('Erro ao carregar imagem da galeria:', error);
+    res.status(500).json({ error: 'Não foi possível carregar a imagem.' });
   }
 });
 
@@ -674,8 +741,9 @@ app.post('/api/generate', requireClient, upload.single('image'), async (req, res
     if (!taskId) throw new Error('A Meshy não devolveu um identificador de tarefa.');
 
     await pool.query(
-      'INSERT INTO client_tasks (client_id, task_id) VALUES ($1, $2)',
-      [req.clientId, taskId]
+      `INSERT INTO client_tasks (client_id, task_id, image_data, image_mime_type, image_name)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [req.clientId, taskId, req.file.buffer, req.file.mimetype, req.file.originalname]
     );
 
     res.json({ taskId, message: 'Geração iniciada.' });
