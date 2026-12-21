@@ -931,27 +931,44 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       return res.status(409).json({ error: 'Os ficheiros STL e GLB ainda não estão disponíveis. Tenta novamente mais tarde.' });
     }
 
-    const downloadFile = async (url, label) => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      return buffer;
-    };
-
-    const [stlBuffer, glbBuffer] = await Promise.all([
-      downloadFile(urls.stl, 'STL'),
-      downloadFile(urls.glb, 'GLB')
-    ]);
-
+    // Limite conservador para evitar que a conversão Base64/JSON exceda a memória
+    // disponível no serviço Render (512 MB no plano atual).
+    const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
     const imageBuffer = req.file.buffer;
-    const totalBytes = stlBuffer.length + glbBuffer.length + imageBuffer.length;
-
-    // Apps Script aceita pedidos URL Fetch até 50 MB; reservar margem para Base64 e JSON.
-    if (totalBytes > 30 * 1024 * 1024) {
+    if (imageBuffer.length > MAX_TOTAL_BYTES) {
       return res.status(413).json({
-        error: 'Os ficheiros deste modelo são demasiado grandes para o envio automático (limite conjunto de 30 MB). Contacta a 3D.Design.'
+        error: 'A imagem é demasiado grande para o envio automático. Reduz o tamanho da imagem e tenta novamente (limite conjunto de 12 MB).'
       });
     }
+
+    const downloadFile = async (url, label, remainingBytes) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
+      const declaredLength = Number(response.headers.get('content-length') || 0);
+      if (declaredLength && declaredLength > remainingBytes) {
+        throw new Error(`Os ficheiros ultrapassam o limite de 12 MB para envio automático. Contacta a 3D.Design.`);
+      }
+      if (!response.body) throw new Error(`Não foi possível ler o ficheiro ${label}.`);
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > remainingBytes) {
+          await reader.cancel();
+          throw new Error('Os ficheiros ultrapassam o limite de 12 MB para envio automático. Contacta a 3D.Design.');
+        }
+        chunks.push(Buffer.from(value));
+      }
+      return Buffer.concat(chunks, received);
+    };
+
+    // Transferir sequencialmente e limitar cada leitura para controlar o pico de memória.
+    const stlBuffer = await downloadFile(urls.stl, 'STL', MAX_TOTAL_BYTES - imageBuffer.length);
+    const glbBuffer = await downloadFile(urls.glb, 'GLB', MAX_TOTAL_BYTES - imageBuffer.length - stlBuffer.length);
+    const totalBytes = stlBuffer.length + glbBuffer.length + imageBuffer.length;
 
     const safeName = (name) => String(name || 'imagem')
       .replace(/[\\/:*?"<>|]/g, '_')
