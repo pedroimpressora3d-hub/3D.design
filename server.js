@@ -209,6 +209,9 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_time TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_message TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_updated_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS reference_image_data BYTEA`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS reference_image_mime TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS reference_image_name TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_options JSONB`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_token_hash TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
@@ -338,6 +341,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
     const result = await pool.query(`
       SELECT id, project_name, customer_name, customer_phone, customer_email,
              customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
+             (reference_image_data IS NOT NULL) AS has_reference_image,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders WHERE client_id = $1 AND legacy = FALSE ORDER BY created_at DESC
     `, [req.clientId]);
@@ -346,6 +350,49 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
     console.error('Erro ao consultar encomendas do cliente:', error);
     res.status(500).json({ error: 'Não foi possível consultar as tuas encomendas.' });
   }
+});
+
+app.get('/api/client/orders/:id/image', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT reference_image_data, reference_image_mime FROM orders WHERE id = $1 AND client_id = $2 AND legacy = FALSE', [req.params.id, req.clientId]);
+    if (!result.rowCount || !result.rows[0].reference_image_data) return res.status(404).json({ error: 'Imagem não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].reference_image_mime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.rows[0].reference_image_data);
+  } catch (error) { console.error(error); res.status(500).json({ error: 'Não foi possível carregar a imagem.' }); }
+});
+
+// ADMIN: criar encomenda manual
+app.post('/api/admin/manual-orders', requireAdmin, upload.single('referenceImage'), async (req, res) => {
+  const db = await pool.connect();
+  try {
+    const name = String(req.body.customerName || '').trim().slice(0, 120);
+    const phone = String(req.body.customerPhone || '').trim().slice(0, 40);
+    const email = String(req.body.customerEmail || '').trim().toLowerCase().slice(0, 254);
+    const project = String(req.body.projectName || '').trim().slice(0, 160);
+    const notes = String(req.body.notes || '').trim().slice(0, 2000);
+    const quantity = Number(req.body.quantity || 1);
+    const deadline = String(req.body.deadline || '').trim();
+    if (!req.file || !['image/jpeg','image/png','image/webp'].includes(req.file.mimetype)) return res.status(400).json({ error: 'Seleciona uma fotografia JPG, PNG ou WEBP.' });
+    if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
+    if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return res.status(400).json({ error: 'Data limite inválida.' });
+    const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'CLIENTE';
+    const code = '3D-' + slug + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+    await db.query('BEGIN');
+    const client = await db.query('INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id', [hashCode(code), code, name, phone, email]);
+    const taskId = 'MANUAL-' + crypto.randomUUID();
+    const order = await db.query(`INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name, customer_phone, customer_email, customer_notes, deadline, status, quantity, reference_image_data, reference_image_mime, reference_image_name, legacy)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Pendente',$10,$11,$12,$13,FALSE) RETURNING id`,
+      [client.rows[0].id, code, taskId, project, name, phone, email, notes || null, deadline || null, quantity, req.file.buffer, req.file.mimetype, req.file.originalname]);
+    await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1,$2)', [order.rows[0].id, 'Pendente']);
+    await db.query('COMMIT');
+    res.json({ success: true, code, orderId: order.rows[0].id });
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    console.error('Erro ao criar encomenda manual:', error);
+    res.status(500).json({ error: 'Não foi possível criar a encomenda manual.' });
+  } finally { db.release(); }
 });
 
 // CLIENTE: consultar tentativas e projetos 3D do próprio cliente
