@@ -1066,7 +1066,21 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
         customer_name, customer_phone, customer_email,
         customer_notes, deadline, quantity, drive_url
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-      ON CONFLICT (task_id) DO NOTHING RETURNING id, status
+      ON CONFLICT (task_id) DO UPDATE SET
+        client_id = EXCLUDED.client_id,
+        code_label = EXCLUDED.code_label,
+        project_name = EXCLUDED.project_name,
+        customer_name = EXCLUDED.customer_name,
+        customer_phone = EXCLUDED.customer_phone,
+        customer_email = EXCLUDED.customer_email,
+        customer_notes = EXCLUDED.customer_notes,
+        deadline = EXCLUDED.deadline,
+        quantity = EXCLUDED.quantity,
+        drive_url = EXCLUDED.drive_url,
+        status = 'Pendente',
+        legacy = FALSE,
+        updated_at = NOW()
+      RETURNING id, status
     `, [
       req.clientId,
       String(ownership.rows[0].code_label || req.clientId),
@@ -1080,7 +1094,10 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       customer.quantity,
       result.folderUrl || result.driveUrl || null
     ]);
-    if (savedOrder.rowCount) await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [savedOrder.rows[0].id, savedOrder.rows[0].status]);
+    if (savedOrder.rowCount) {
+      await pool.query('DELETE FROM order_status_history WHERE order_id = $1', [savedOrder.rows[0].id]);
+      await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [savedOrder.rows[0].id, savedOrder.rows[0].status]);
+    }
 
     res.json({
       success: true,
