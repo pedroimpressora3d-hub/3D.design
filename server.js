@@ -61,7 +61,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 function hashCode(code) {
   return crypto.createHash('sha256')
-    .update(code.trim().toUpperCase())
+    .update(code.trim())
     .digest('hex');
 }
 
