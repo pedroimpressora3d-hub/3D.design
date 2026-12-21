@@ -609,6 +609,65 @@ function renderOrders() {
       detailsCell.appendChild(quoteButton);
     }
 
+    if (!order.legacy && order.customer_phone) {
+      const whatsappButton = document.createElement('button');
+      whatsappButton.textContent = 'WhatsApp';
+      whatsappButton.style.marginLeft = '6px';
+      whatsappButton.addEventListener('click', () => {
+        const existing = body.querySelector('[data-status-whatsapp-for="' + order.id + '"]');
+        if (existing) { existing.remove(); return; }
+        const whatsappRow = document.createElement('tr');
+        whatsappRow.dataset.statusWhatsappFor = order.id;
+        const cell = document.createElement('td');
+        cell.colSpan = 9;
+        cell.style.whiteSpace = 'normal';
+        cell.style.background = '#20232b';
+        cell.style.padding = '16px';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Mensagem WhatsApp — ' + (order.customer_name || 'Cliente');
+        const templates = {
+          'Pendente': 'Recebemos a sua encomenda e agradecemos a preferência. Vamos dar seguimento ao seu pedido.',
+          'Em análise': 'Estamos a analisar o seu projeto e em breve entraremos em contacto com mais informações.',
+          'Orçamento enviado': 'Já preparámos e enviámos as propostas de orçamento do seu projeto. Quando puder, consulte as opções e diga-nos qual prefere.',
+          'Novo orçamento enviado': 'Enviámos uma atualização das propostas de orçamento do seu projeto. Consulte as opções e diga-nos qual prefere.',
+          'Orçamento aceite': 'Obrigado por aceitar o orçamento! Vamos avançar com os próximos passos do seu projeto.',
+          'Orçamento recusado': 'Obrigado pela sua resposta ao orçamento. Se pretender esclarecer alguma questão ou ajustar a proposta, estamos disponíveis.',
+          'Em produção': 'Temos uma novidade: a sua peça já se encontra em produção. Obrigado pela confiança na 3D.Design!',
+          'Enviado': 'A sua encomenda foi enviada. Obrigado por escolher a 3D.Design!',
+          'Concluído': 'A sua encomenda está concluída! Vamos entrar em contacto para combinar os detalhes da entrega.'
+        };
+        const textarea = document.createElement('textarea');
+        textarea.value = 'Olá, ' + ((order.customer_name || '').trim() || 'cliente') + '! 😊\\n\\n' +
+          'Relativamente ao projeto *' + (order.project_name || 'a sua encomenda') + '*: ' +
+          (templates[order.status] || 'Temos uma atualização sobre a sua encomenda.') +
+          '\\n\\nObrigado pela confiança na *3D.Design*!\\n_Peças únicas, criadas especialmente para si._';
+        textarea.rows = 7;
+        textarea.style.width = '100%';
+        textarea.style.margin = '8px 0';
+        textarea.style.boxSizing = 'border-box';
+        const open = document.createElement('button');
+        open.textContent = 'Abrir WhatsApp';
+        const cancel = document.createElement('button');
+        cancel.textContent = 'Cancelar';
+        cancel.className = 'danger';
+        cancel.style.marginLeft = '8px';
+        const feedback = document.createElement('p');
+        feedback.className = 'message';
+        open.addEventListener('click', () => {
+          let digits = String(order.customer_phone || '').replace(/[^0-9]/g, '');
+          if (digits.startsWith('00')) digits = digits.slice(2);
+          if (digits.length === 9 && /^[239]/.test(digits)) digits = '351' + digits;
+          if (digits.length < 10) { feedback.textContent = 'Número inválido. Confirma que inclui o indicativo do país.'; return; }
+          window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(textarea.value), '_blank', 'noopener,noreferrer');
+        });
+        cancel.addEventListener('click', () => whatsappRow.remove());
+        cell.append(heading, textarea, open, cancel, feedback);
+        whatsappRow.appendChild(cell);
+        row.after(whatsappRow);
+      });
+      detailsCell.appendChild(whatsappButton);
+    }
+
     if (!order.legacy && order.status === 'Concluído' && order.customer_phone) {
       const deliveryButton = document.createElement('button');
       deliveryButton.textContent = 'Combinar entrega';
