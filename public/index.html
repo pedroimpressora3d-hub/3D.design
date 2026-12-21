@@ -11,6 +11,27 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css" />
   <style>
+
+  .intro-tutorial{margin:0 auto 28px;max-width:900px;padding:22px;border:1px solid rgba(75,153,255,.28);border-radius:18px;background:linear-gradient(145deg,rgba(8,22,55,.96),rgba(14,11,45,.96));box-shadow:0 16px 45px rgba(0,0,0,.24);text-align:center;overflow:hidden}
+  .intro-tutorial .tutorial-brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:12px;color:#fff;font-weight:800;letter-spacing:.04em}
+  .intro-tutorial .tutorial-brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:linear-gradient(145deg,#1da8ff,#563bdb);font-size:18px;box-shadow:0 0 22px rgba(40,150,255,.35)}
+  .intro-tutorial h2{margin:0 0 7px;color:#fff;font-size:clamp(22px,4vw,30px)}
+  .intro-tutorial .tutorial-lead{margin:0 auto 18px;max-width:600px;color:#bdc9e6;font-size:14px}
+  .tutorial-stage{position:relative;display:grid;place-items:center;min-height:180px;padding:16px;border:1px solid rgba(91,167,255,.45);border-radius:14px;background:radial-gradient(ellipse at 50% 0%,rgba(39,112,255,.22),transparent 65%),#050d23}
+  .tutorial-step{grid-area:1/1;width:100%;opacity:0;transform:translateY(12px) scale(.98);animation:tutorial-cycle 24s infinite;padding:12px 8px;box-sizing:border-box}
+  .tutorial-step:nth-child(1){animation-delay:0s}.tutorial-step:nth-child(2){animation-delay:4s}.tutorial-step:nth-child(3){animation-delay:8s}.tutorial-step:nth-child(4){animation-delay:12s}.tutorial-step:nth-child(5){animation-delay:16s}.tutorial-step:nth-child(6){animation-delay:20s}
+  .tutorial-step .step-number{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:linear-gradient(145deg,#14a9ff,#673cff);color:#fff;font-size:18px;font-weight:800;box-shadow:0 0 20px rgba(55,117,255,.5)}
+  .tutorial-step .step-symbol{display:block;margin:7px 0;color:#55d5ff;font-size:32px}
+  .tutorial-step h3{margin:3px 0 6px;color:#fff;font-size:clamp(18px,3vw,24px)}
+  .tutorial-step p{margin:0;color:#c5d2f0;font-size:14px}
+  .tutorial-progress{display:flex;justify-content:center;gap:7px;margin-top:15px}
+  .tutorial-progress i{width:24px;height:4px;border-radius:8px;background:#28395f;animation:tutorial-dot 24s infinite}
+  .tutorial-progress i:nth-child(1){animation-delay:0s}.tutorial-progress i:nth-child(2){animation-delay:4s}.tutorial-progress i:nth-child(3){animation-delay:8s}.tutorial-progress i:nth-child(4){animation-delay:12s}.tutorial-progress i:nth-child(5){animation-delay:16s}.tutorial-progress i:nth-child(6){animation-delay:20s}
+  .tutorial-foot{margin:13px 0 0;color:#8da6d7;font-size:11px}
+  @keyframes tutorial-cycle{0%,14%{opacity:1;transform:translateY(0) scale(1)}16%,100%{opacity:0;transform:translateY(-10px) scale(.98)}}
+  @keyframes tutorial-dot{0%,14%{background:#45c8ff;box-shadow:0 0 10px #287bff}16%,100%{background:#28395f;box-shadow:none}}
+  @media(prefers-reduced-motion:reduce){.tutorial-step,.tutorial-progress i{animation:none}.tutorial-step:first-child{opacity:1;transform:none}.tutorial-step:not(:first-child){display:none}}
+
   .exhausted-notice{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(166,106,53,.75);border-radius:9px;background:rgba(166,106,53,.10);color:#ffe0bd;font-size:12px}
   .exhausted-notice strong{display:block;margin-bottom:2px;color:#ffd2a3;font-size:12px}
   .exhausted-notice p{margin:0;color:#f0d7c1;font-size:11px;line-height:1.4}
@@ -119,6 +140,23 @@
         <div class="eyebrow">✦ CRIAÇÃO 3D COM INTELIGÊNCIA ARTIFICIAL</div>
         <h1>Da imagem ao <span>objeto 3D.</span></h1>
         <p>Carrega uma imagem. A IA transforma-a num modelo tridimensional para explorares em 3D.</p>
+      </section>
+
+
+      <section class="intro-tutorial" aria-label="Como funciona a 3D.Design">
+        <div class="tutorial-brand"><span class="tutorial-brand-mark">3D</span><span>3D.DESIGN</span></div>
+        <h2>Como funciona a Área do Cliente</h2>
+        <p class="tutorial-lead">Vê os passos para transformar uma imagem numa ideia em 3D e enviar o projeto à nossa equipa.</p>
+        <div class="tutorial-stage" aria-live="off">
+          <article class="tutorial-step"><span class="step-number">1</span><span class="step-symbol">⌑</span><h3>Acede com o teu código</h3><p>Introduz o código individual que recebeste da 3D.Design.</p></article>
+          <article class="tutorial-step"><span class="step-number">2</span><span class="step-symbol">▧</span><h3>Carrega uma imagem</h3><p>Escolhe uma fotografia, desenho ou imagem de referência.</p></article>
+          <article class="tutorial-step"><span class="step-number">3</span><span class="step-symbol">◇</span><h3>Gera o modelo 3D</h3><p>A inteligência artificial transforma a imagem num modelo tridimensional.</p></article>
+          <article class="tutorial-step"><span class="step-number">4</span><span class="step-symbol">◈</span><h3>Visualiza o resultado</h3><p>Roda e explora o modelo na pré-visualização 3D.</p></article>
+          <article class="tutorial-step"><span class="step-number">5</span><span class="step-symbol">▦</span><h3>Consulta a tua galeria</h3><p>Revê as tuas tentativas, imagens e projetos anteriores.</p></article>
+          <article class="tutorial-step"><span class="step-number">6</span><span class="step-symbol">➤</span><h3>Envia para aprovação</h3><p>Preenche os dados da encomenda e envia o projeto à nossa equipa.</p></article>
+        </div>
+        <div class="tutorial-progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p class="tutorial-foot">APRESENTAÇÃO ANIMADA · 3D.DESIGN PORTUGAL</p>
       </section>
 
       <section class="access-panel" id="accessPanel">
