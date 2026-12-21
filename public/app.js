@@ -138,6 +138,7 @@ async function login() {
     clientToken = data.token;
 
     await refreshStatus();
+    await loadClientProfile();
 
     $("accessPanel")?.classList.add("hidden");
     workspace?.classList.remove("hidden");
@@ -158,6 +159,15 @@ async function login() {
   }
 }
 
+async function loadClientProfile() {
+  const response = await fetch('/api/client/profile', { headers: authHeaders(), cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Não foi possível carregar os teus dados.');
+  const profile = data.profile || {};
+  if ($('customerName')) $('customerName').value = profile.customer_name || '';
+  if ($('customerPhone')) $('customerPhone').value = profile.customer_phone || '';
+  if ($('customerEmail')) $('customerEmail').value = profile.customer_email || '';
+}
 async function loadClientOrders() {
   const container = $("clientOrders");
   if (!container) return;
@@ -536,6 +546,14 @@ async function submitForApproval() {
   const deadline = $("deadline")?.value;
   if (!customerName || !customerPhone || !customerEmail || !deadline) {
     showMessage(notice, "Preenche nome, contacto, email e data limite de entrega.", true);
+    return;
+  }
+  try {
+    const profileResponse = await fetch('/api/client/profile', { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: customerName, phone: customerPhone, email: customerEmail }) });
+    const profileData = await profileResponse.json();
+    if (!profileResponse.ok) throw new Error(profileData.error || 'Não foi possível guardar os teus dados.');
+  } catch (error) {
+    showMessage(notice, error.message, true);
     return;
   }
   if (deadline < todayLocalISO()) {
