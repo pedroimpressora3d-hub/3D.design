@@ -627,7 +627,7 @@ function renderOrders() {
         heading.textContent = 'Mensagem WhatsApp — ' + (order.customer_name || 'Cliente');
         const templates = {
           'Pendente': 'Recebemos a sua encomenda e agradecemos a preferência. Vamos dar seguimento ao seu pedido.',
-          'Em análise': 'Estamos a analisar o seu projeto e em breve entraremos em contacto com mais informações.',
+          'Em análise': 'Espero que esteja tudo bem consigo.\n\nRelativamente ao projeto *' + (order.project_name || 'a sua encomenda') + '*:\n\nEstamos a analisar o seu projeto, e breve entraremos em contacto com mais informações.',
           'Orçamento enviado': 'Já preparámos e enviámos as propostas de orçamento do seu projeto. Quando puder, consulte as opções e diga-nos qual prefere.',
           'Novo orçamento enviado': 'Enviámos uma atualização das propostas de orçamento do seu projeto. Consulte as opções e diga-nos qual prefere.',
           'Orçamento aceite': 'Obrigado por aceitar o orçamento! Vamos avançar com os próximos passos do seu projeto.',
