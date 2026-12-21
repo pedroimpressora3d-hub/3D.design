@@ -601,6 +601,68 @@ function renderOrders() {
       detailsCell.appendChild(quoteButton);
     }
 
+    if (!order.legacy && order.status === 'Concluído' && order.customer_phone) {
+      const deliveryButton = document.createElement('button');
+      deliveryButton.textContent = 'Combinar entrega';
+      deliveryButton.style.marginLeft = '6px';
+      deliveryButton.addEventListener('click', () => {
+        const existing = body.querySelector('[data-delivery-for="' + order.id + '"]');
+        if (existing) { existing.remove(); return; }
+        const deliveryRow = document.createElement('tr');
+        deliveryRow.dataset.deliveryFor = order.id;
+        const deliveryCell = document.createElement('td');
+        deliveryCell.colSpan = 9;
+        deliveryCell.style.whiteSpace = 'normal';
+        deliveryCell.style.background = '#20232b';
+        deliveryCell.style.padding = '16px';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Combinar entrega — ' + (order.customer_name || 'Cliente');
+        deliveryCell.appendChild(heading);
+        const location = document.createElement('input');
+        location.placeholder = 'Local / morada de entrega ou ponto de encontro';
+        location.value = order.delivery_location || '';
+        const date = document.createElement('input');
+        date.type = 'date'; date.value = order.delivery_date ? String(order.delivery_date).slice(0,10) : '';
+        const time = document.createElement('input');
+        time.type = 'time'; time.value = order.delivery_time || '';
+        const message = document.createElement('input');
+        message.placeholder = 'Mensagem adicional (opcional)';
+        message.value = order.delivery_message || '';
+        [location,date,time,message].forEach(el => { el.style.width='100%'; el.style.margin='6px 0'; });
+        deliveryCell.append(location,date,time,message);
+        const saveSend = document.createElement('button');
+        saveSend.textContent = 'Guardar e enviar email';
+        const whatsapp = document.createElement('button');
+        whatsapp.textContent = 'Abrir WhatsApp com mensagem';
+        whatsapp.style.marginLeft = '8px';
+        const cancel = document.createElement('button');
+        cancel.textContent = 'Cancelar'; cancel.className = 'danger'; cancel.style.marginLeft = '8px';
+        const feedback = document.createElement('p'); feedback.className = 'message';
+        const buildMessage = () => 'Olá ' + (order.customer_name || '') + '! A sua encomenda "' + (order.project_name || '3D.Design') + '" está concluída. Podemos combinar a entrega?\\nLocal: ' + location.value.trim() + '\\nData: ' + date.value + '\\nHora: ' + time.value + (message.value.trim() ? '\\nNota: ' + message.value.trim() : '') + '\\n3D.Design';
+        const valid = () => location.value.trim() && date.value && time.value;
+        saveSend.addEventListener('click', async () => {
+          if (!valid()) { feedback.textContent = 'Preenche o local, a data e a hora.'; return; }
+          saveSend.disabled = true; feedback.textContent = 'A guardar e a enviar email...';
+          try {
+            await api('/api/admin/orders/' + order.id + '/delivery', { method:'POST', body:JSON.stringify({ location:location.value, date:date.value, time:time.value, message:message.value }) });
+            Object.assign(order, { delivery_location:location.value, delivery_date:date.value, delivery_time:time.value, delivery_message:message.value });
+            feedback.textContent = 'Email enviado ao cliente.';
+          } catch (error) { feedback.textContent = error.message; }
+          finally { saveSend.disabled = false; }
+        });
+        whatsapp.addEventListener('click', () => {
+          if (!valid()) { feedback.textContent = 'Preenche o local, a data e a hora.'; return; }
+          const digits = String(order.customer_phone || '').replace(/[^0-9]/g, '');
+          if (!digits) { feedback.textContent = 'O número de telefone não é válido.'; return; }
+          window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(buildMessage()), '_blank', 'noopener,noreferrer');
+        });
+        cancel.addEventListener('click', () => deliveryRow.remove());
+        deliveryCell.append(saveSend,whatsapp,cancel,feedback);
+        deliveryRow.appendChild(deliveryCell); row.after(deliveryRow);
+      });
+      detailsCell.appendChild(deliveryButton);
+    }
+
     const deleteOrderButton = document.createElement('button');
     deleteOrderButton.textContent = 'Apagar';
     deleteOrderButton.className = 'danger';
