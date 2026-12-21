@@ -204,6 +204,11 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ALTER COLUMN deadline DROP NOT NULL`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS legacy BOOLEAN NOT NULL DEFAULT FALSE`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_location TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_date DATE`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_time TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_message TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_updated_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_options JSONB`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_token_hash TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
@@ -541,6 +546,45 @@ app.post('/api/quote/:token/respond', async (req, res) => {
   } catch (error) {
     console.error('Erro ao registar resposta ao orçamento:', error);
     res.status(500).json({ error: error.message || 'Não foi possível registar a resposta.' });
+  }
+});
+
+// ADMIN: guardar dados de entrega e enviar email de marcação
+app.post('/api/admin/orders/:id/delivery', requireAdmin, async (req, res) => {
+  try {
+    const location = String(req.body.location || '').trim().slice(0, 500);
+    const date = String(req.body.date || '').trim();
+    const time = String(req.body.time || '').trim();
+    const message = String(req.body.message || '').trim().slice(0, 1000);
+    if (!location || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) {
+      return res.status(400).json({ error: 'Preenche o local, uma data válida e a hora.' });
+    }
+    const result = await pool.query(
+      `UPDATE orders SET delivery_location = $1, delivery_date = $2, delivery_time = $3,
+       delivery_message = $4, delivery_updated_at = NOW(), updated_at = NOW()
+       WHERE id = $5 AND legacy = FALSE
+       RETURNING id, customer_name, customer_email, customer_phone, project_name, quantity`,
+      [location, date, time, message, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    const order = result.rows[0];
+    if (!order.customer_email) return res.status(400).json({ error: 'A encomenda não tem email do cliente. Os dados ficaram guardados.' });
+    try {
+      await callApprovalScript({
+        action: 'send_delivery',
+        customer: { name: order.customer_name, email: order.customer_email, phone: order.customer_phone },
+        projectName: order.project_name,
+        quantity: order.quantity,
+        location, date, time, message
+      });
+      res.json({ success: true, emailSent: true, message: 'Email de marcação enviado ao cliente.' });
+    } catch (mailError) {
+      console.error('Dados de entrega guardados, mas email não enviado:', mailError);
+      res.status(502).json({ success: false, emailSent: false, saved: true, error: 'Dados guardados, mas o Apps Script ainda não confirmou o envio de email. ' + mailError.message });
+    }
+  } catch (error) {
+    console.error('Erro ao guardar dados de entrega:', error);
+    res.status(500).json({ error: 'Não foi possível guardar os dados de entrega.' });
   }
 });
 
