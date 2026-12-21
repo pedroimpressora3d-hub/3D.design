@@ -254,8 +254,11 @@ app.post('/api/access/check', async (req, res) => {
     const result = await pool.query(
       `SELECT id, generations_used, max_generations
        FROM clients
-       WHERE code_hash = $1 AND active = TRUE`,
-      [hashCode(code)]
+       WHERE active = TRUE
+         AND (code_hash = $1 OR LOWER(code_label) = LOWER($2))
+       ORDER BY CASE WHEN code_hash = $1 THEN 0 ELSE 1 END
+       LIMIT 1`,
+      [hashCode(code), code]
     );
 
     if (!result.rowCount) {
