@@ -91,11 +91,13 @@
   <section class="hidden" id="dashboard">
     <div class="panel">
       <h2>Criar código de cliente</h2>
-      <p>Cada código permite duas gerações. Podes criar um código personalizado ou deixar vazio para gerar um automaticamente.</p>
-      <input id="customCode" type="text" maxlength="40" placeholder="Ex.: 3D-01Pedro">
+      <p>Escreve o nome do cliente. O código será criado automaticamente no formato 3D-NOME-CLIENTE.</p>
+      <input id="clientName" type="text" maxlength="32" placeholder="Nome do cliente (ex.: João Silva)">
+      <div class="calc-note" id="codePreview">Código a criar: 3D-</div>
       <button id="createButton">+ Criar código de cliente</button>
       <div class="code" id="newCode"></div>
       <button class="hidden" id="copyButton">Copiar código</button>
+      <button class="hidden" id="shareButton">Partilhar com cliente</button>
       <div class="message" id="createMessage"></div>
     </div>
 
@@ -334,24 +336,43 @@ async function refreshClients() {
   }
 }
 
+function makeClientCode(name) {
+  const slug = String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+    .replace(/-+$/g, '');
+  return slug ? '3D-' + slug : '';
+}
+
+$('clientName').addEventListener('input', () => {
+  $('codePreview').textContent = 'Código a criar: ' + (makeClientCode($('clientName').value) || '3D-');
+});
+
 $('createButton').addEventListener('click', async () => {
+  const code = makeClientCode($('clientName').value);
+  if (!code) {
+    $('createMessage').textContent = 'Introduz o nome do cliente.';
+    $('clientName').focus();
+    return;
+  }
   $('createButton').disabled = true;
   $('createMessage').textContent = 'A criar código...';
-
   try {
     const data = await api('/api/admin/codes', {
       method: 'POST',
-      body: JSON.stringify({ code: $('customCode')?.value.trim() || '' })
+      body: JSON.stringify({ code })
     });
-
     lastCode = data.code;
-
     $('newCode').textContent = data.code;
-    $('customCode').value = '';
+    $('clientName').value = '';
+    $('codePreview').textContent = 'Código a criar: 3D-';
     $('copyButton').classList.remove('hidden');
-    $('createMessage').textContent =
-      'Código criado. Copia-o e entrega-o ao cliente.';
-
+    $('shareButton').classList.remove('hidden');
+    $('createMessage').textContent = 'Código criado. Já podes copiar ou partilhar com o cliente.';
     await refreshClients();
   } catch (error) {
     $('createMessage').textContent = error.message;
@@ -362,12 +383,28 @@ $('createButton').addEventListener('click', async () => {
 
 $('copyButton').addEventListener('click', async () => {
   if (!lastCode) return;
-
   try {
     await navigator.clipboard.writeText(lastCode);
     $('createMessage').textContent = 'Código copiado.';
   } catch {
     $('createMessage').textContent = 'Não foi possível copiar automaticamente.';
+  }
+});
+
+$('shareButton').addEventListener('click', async () => {
+  if (!lastCode) return;
+  const message = 'Olá! Acede ao portal 3D.Design em ' + window.location.origin +
+    ' e introduz este código de acesso: ' + lastCode;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Acesso 3D.Design', text: message });
+      $('createMessage').textContent = 'Partilha aberta.';
+    } else {
+      await navigator.clipboard.writeText(message);
+      $('createMessage').textContent = 'Mensagem copiada. Já podes enviar ao cliente.';
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') $('createMessage').textContent = 'Não foi possível partilhar. Usa o botão Copiar código.';
   }
 });
 
