@@ -297,7 +297,22 @@ async function loadClientGallery() {
         modelButton.disabled = true;
         modelButton.textContent = "A carregar...";
         try {
+          if (generation.imageAvailable) {
+            const imageResponse = await fetch(`/api/client/generations/${encodeURIComponent(generation.taskId)}/image`, { headers: authHeaders(), cache: "no-store" });
+            if (!imageResponse.ok) throw new Error("Não foi possível recuperar a imagem original deste projeto.");
+            const imageBlob = await imageResponse.blob();
+            const restoredFile = new File([imageBlob], generation.imageName || "imagem-original.png", { type: imageBlob.type || "image/png" });
+            const transfer = new DataTransfer();
+            transfer.items.add(restoredFile);
+            imageInput.files = transfer.files;
+            showSelectedImage(restoredFile);
+          } else {
+            imageInput.value = "";
+            currentTaskId = null;
+            if (submitApprovalButton) submitApprovalButton.disabled = true;
+          }
           await loadPreview(generation.taskId);
+          if (!generation.imageAvailable) showMessage(notice, "Este projeto antigo não tem a imagem original guardada. Podes visualizar o modelo, mas para enviar a aprovação precisas de selecionar a imagem original.", true);
           $("viewer")?.scrollIntoView({ behavior: "smooth", block: "center" });
         } catch (error) {
           showMessage(notice, error.message, true);
