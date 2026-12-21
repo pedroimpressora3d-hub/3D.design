@@ -638,7 +638,21 @@ function renderOrders() {
         const cancel = document.createElement('button');
         cancel.textContent = 'Cancelar'; cancel.className = 'danger'; cancel.style.marginLeft = '8px';
         const feedback = document.createElement('p'); feedback.className = 'message';
-        const buildMessage = () => 'Olá ' + (order.customer_name || '') + '! A sua encomenda "' + (order.project_name || '3D.Design') + '" está concluída. Podemos combinar a entrega?\\nLocal: ' + location.value.trim() + '\\nData: ' + date.value + '\\nHora: ' + time.value + (message.value.trim() ? '\\nNota: ' + message.value.trim() : '') + '\\n3D.Design';
+        const buildMessage = () => {
+          const customer = (order.customer_name || '').trim() || 'cliente';
+          const project = (order.project_name || '').trim() || 'a sua encomenda';
+          const note = message.value.trim();
+          return 'Olá, ' + customer + '! 😊\\n\\n' +
+            'Temos o prazer de informar que a sua encomenda *' + project + '* está concluída e pronta para entrega.\\n\\n' +
+            'Gostaríamos de combinar consigo os detalhes da entrega:\\n\\n' +
+            '📍 *Local:* ' + location.value.trim() + '\\n' +
+            '📅 *Data:* ' + date.value + '\\n' +
+            '🕒 *Hora:* ' + time.value +
+            (note ? '\\n\\n*Informação adicional:* ' + note : '') +
+            '\\n\\nAgradecemos que nos confirme se esta data e horário são convenientes.\\n\\n' +
+            'Obrigado pela confiança na *3D.Design*!\\n' +
+            '_Peças únicas, criadas especialmente para si._';
+        };
         const valid = () => location.value.trim() && date.value && time.value;
         saveSend.addEventListener('click', async () => {
           if (!valid()) { feedback.textContent = 'Preenche o local, a data e a hora.'; return; }
