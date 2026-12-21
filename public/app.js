@@ -250,6 +250,16 @@ async function loadClientOrders() {
       const title = document.createElement("h3");
       title.textContent = order.project_name || "Encomenda";
       card.appendChild(title);
+      if (order.has_reference_image) {
+        const reference = document.createElement("img");
+        reference.alt = "Fotografia de referência do projeto";
+        reference.loading = "lazy";
+        reference.style.cssText = "display:block;width:100%;max-height:320px;object-fit:contain;border-radius:10px;margin:12px 0";
+        const imageResponse = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/image", { headers: authHeaders(), cache: "no-store" });
+        if (imageResponse.ok) reference.src = URL.createObjectURL(await imageResponse.blob());
+        else reference.alt = "A fotografia de referência não está disponível.";
+        card.appendChild(reference);
+      }
       const status = document.createElement("span");
       status.className = "client-order-status";
       status.textContent = order.status || "Pendente";
