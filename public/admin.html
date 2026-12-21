@@ -566,15 +566,19 @@ function renderOrders() {
         for (let i = 0; i < 3; i++) {
           const title = document.createElement('input');
           title.placeholder = 'Nome da opção ' + (i + 1);
-          title.value = ['Económica', 'Recomendada', 'Premium'][i];
+          title.value = ['Pequeno', 'Médio', 'Grande'][i];
           const description = document.createElement('input');
           description.placeholder = 'Descrição da opção ' + (i + 1);
+          const size = document.createElement('input');
+          size.type = 'text';
+          size.placeholder = 'Tamanho em centímetros (ex.: 10 x 8 x 3 cm)';
+          size.setAttribute('aria-label', 'Tamanho em centímetros da opção ' + (i + 1));
           const price = document.createElement('input');
           price.type = 'number'; price.min = '0'; price.step = '0.01';
           price.placeholder = 'Preço total (€) da opção ' + (i + 1);
-          [title, description, price].forEach(el => { el.style.width = '100%'; el.style.margin = '5px 0'; });
-          quoteCell.appendChild(title); quoteCell.appendChild(description); quoteCell.appendChild(price);
-          fields.push({ title, description, price });
+          [title, description, size, price].forEach(el => { el.style.width = '100%'; el.style.margin = '5px 0'; });
+          quoteCell.appendChild(title); quoteCell.appendChild(description); quoteCell.appendChild(size); quoteCell.appendChild(price);
+          fields.push({ title, description, size, price });
         }
         const send = document.createElement('button');
         send.textContent = 'Enviar as 3 propostas por email';
@@ -582,9 +586,13 @@ function renderOrders() {
         cancel.textContent = 'Cancelar'; cancel.className = 'danger'; cancel.style.marginLeft = '8px';
         const message = document.createElement('p'); message.className = 'message';
         send.addEventListener('click', async () => {
-          const options = fields.map(f => ({ title: f.title.value, description: f.description.value, price: f.price.value }));
-          if (options.some(o => !o.title.trim() || o.price === '' || !Number.isFinite(Number(o.price)))) {
-            message.textContent = 'Preenche o nome e o preço das três opções.'; return;
+          const options = fields.map(f => ({
+            title: f.title.value,
+            description: [f.description.value.trim(), f.size.value.trim() ? 'Tamanho: ' + f.size.value.trim() : ''].filter(Boolean).join(' — '),
+            price: f.price.value
+          }));
+          if (options.some(o => !o.title.trim() || !o.description.includes('Tamanho:') || o.price === '' || !Number.isFinite(Number(o.price)))) {
+            message.textContent = 'Preenche o nome, o tamanho em centímetros e o preço das três opções.'; return;
           }
           send.disabled = true; message.textContent = 'A enviar email ao cliente...';
           try {
