@@ -377,14 +377,46 @@ app.post('/api/admin/manual-orders', requireAdmin, upload.single('referenceImage
     if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
     if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return res.status(400).json({ error: 'Data limite inválida.' });
-    const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'CLIENTE';
-    const code = '3D-' + slug + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+    const slug = name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'CLIENTE';
+    const baseCode = '3D-' + slug;
     await db.query('BEGIN');
-    const client = await db.query('INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id', [hashCode(code), code, name, phone, email]);
+
+    // Reutiliza o acesso existente do cliente para reunir gerações e encomendas manuais.
+    let client = await db.query(
+      'SELECT id, code_label FROM clients WHERE LOWER(customer_email) = LOWER($1) AND active = TRUE ORDER BY created_at ASC LIMIT 1 FOR UPDATE',
+      [email]
+    );
+
+    if (!client.rowCount) {
+      client = await db.query(
+        'SELECT id, code_label, customer_email FROM clients WHERE code_hash = $1 AND active = TRUE FOR UPDATE',
+        [hashCode(baseCode)]
+      );
+      if (client.rowCount && client.rows[0].customer_email &&
+          String(client.rows[0].customer_email).toLowerCase() !== email.toLowerCase()) {
+        const uniqueCode = baseCode + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+        client = await db.query(
+          'INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id, code_label',
+          [hashCode(uniqueCode), uniqueCode, name, phone, email]
+        );
+      } else if (!client.rowCount) {
+        client = await db.query(
+          'INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id, code_label',
+          [hashCode(baseCode), baseCode, name, phone, email]
+        );
+      }
+    }
+
+    const clientId = client.rows[0].id;
+    const code = client.rows[0].code_label || baseCode;
+    await db.query(
+      'UPDATE clients SET customer_name = $1, customer_phone = $2, customer_email = $3 WHERE id = $4',
+      [name, phone, email, clientId]
+    );
     const taskId = 'MANUAL-' + crypto.randomUUID();
     const order = await db.query(`INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name, customer_phone, customer_email, customer_notes, deadline, status, quantity, reference_image_data, reference_image_mime, reference_image_name, legacy)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Pendente',$10,$11,$12,$13,FALSE) RETURNING id`,
-      [client.rows[0].id, code, taskId, project, name, phone, email, notes || null, deadline || null, quantity, req.file.buffer, req.file.mimetype, req.file.originalname]);
+      [clientId, code, taskId, project, name, phone, email, notes || null, deadline || null, quantity, req.file.buffer, req.file.mimetype, req.file.originalname]);
     await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1,$2)', [order.rows[0].id, 'Pendente']);
     await db.query('COMMIT');
     res.json({ success: true, code, orderId: order.rows[0].id });
