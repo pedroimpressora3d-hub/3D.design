@@ -161,6 +161,9 @@ async function initializeDatabase() {
     ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE
   `);
   await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS code_label TEXT`);
+  await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS customer_name TEXT`);
+  await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS customer_phone TEXT`);
+  await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS customer_email TEXT`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS client_tasks (
@@ -295,6 +298,35 @@ app.get('/api/access/status', requireClient, async (req, res) => {
   }
 });
 
+// CLIENTE: consultar os dados pessoais guardados no seu código
+app.get('/api/client/profile', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT customer_name, customer_phone, customer_email FROM clients WHERE id = $1 AND active = TRUE', [req.clientId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Cliente não encontrado.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ profile: result.rows[0] });
+  } catch (error) {
+    console.error('Erro ao consultar dados do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível carregar os teus dados.' });
+  }
+});
+
+// CLIENTE: guardar/atualizar os dados pessoais associados ao código
+app.put('/api/client/profile', requireClient, async (req, res) => {
+  try {
+    const name = String(req.body.name || '').trim().slice(0, 120);
+    const phone = String(req.body.phone || '').trim().slice(0, 40);
+    const email = String(req.body.email || '').trim().toLowerCase().slice(0, 254);
+    if (!name || !phone || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Preenche um nome, contacto e email válidos.' });
+    const result = await pool.query('UPDATE clients SET customer_name = $1, customer_phone = $2, customer_email = $3 WHERE id = $4 AND active = TRUE RETURNING id', [name, phone, email, req.clientId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Cliente não encontrado ou código desativado.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ success: true, message: 'Dados guardados para os próximos envios.' });
+  } catch (error) {
+    console.error('Erro ao guardar dados do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível guardar os teus dados.' });
+  }
+});
 // CLIENTE: consultar apenas as suas próprias encomendas (somente leitura)
 app.get('/api/client/orders', requireClient, async (req, res) => {
   try {
