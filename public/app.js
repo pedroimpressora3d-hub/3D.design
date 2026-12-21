@@ -48,6 +48,69 @@ const resultName = $("resultName");
 const resultMeta = $("resultMeta");
 const notice = $("notice");
 
+const colorEditor = $("colorEditor");
+const materialColorList = $("materialColorList");
+const MATERIAL_COLORS = [
+  { name: "Branco", hex: "#FFFFFF", rgb: [1, 1, 1] },
+  { name: "Preto", hex: "#171717", rgb: [0.09, 0.09, 0.09] },
+  { name: "Bege", hex: "#D8C3A5", rgb: [0.847, 0.765, 0.647] },
+  { name: "Azul escuro", hex: "#123B66", rgb: [0.071, 0.231, 0.4] },
+  { name: "Azul claro", hex: "#8ECDF2", rgb: [0.557, 0.804, 0.949] },
+  { name: "Rosa", hex: "#F2A7C6", rgb: [0.949, 0.655, 0.776] },
+  { name: "Verde néon", hex: "#7CFC00", rgb: [0.486, 0.988, 0] },
+  { name: "Castanho", hex: "#8B5A2B", rgb: [0.545, 0.353, 0.169] },
+  { name: "Amarelo", hex: "#FFD928", rgb: [1, 0.851, 0.157] }
+];
+let selectedMaterialColors = [];
+
+function renderMaterialColorControls() {
+  if (!modelViewer?.model || !materialColorList || !colorEditor) return;
+  const materials = modelViewer.model.materials || [];
+  materialColorList.replaceChildren();
+  selectedMaterialColors = [];
+
+  if (!materials.length) {
+    colorEditor.classList.add("hidden");
+    return;
+  }
+
+  colorEditor.classList.remove("hidden");
+  materials.forEach((material, index) => {
+    const row = document.createElement("label");
+    row.className = "material-color-row";
+    const title = document.createElement("span");
+    title.textContent = material.name?.trim() || `Parte ${index + 1}`;
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Cor para ${title.textContent}`);
+    const original = document.createElement("option");
+    original.value = "";
+    original.textContent = "Manter cor original";
+    select.appendChild(original);
+    MATERIAL_COLORS.forEach(color => {
+      const option = document.createElement("option");
+      option.value = color.name;
+      option.textContent = color.name;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", () => {
+      const chosen = MATERIAL_COLORS.find(color => color.name === select.value);
+      if (chosen) {
+        material.pbrMetallicRoughness.setBaseColorFactor([...chosen.rgb, 1]);
+      } else {
+        material.pbrMetallicRoughness.setBaseColorFactor([1, 1, 1, 1]);
+      }
+      selectedMaterialColors[index] = {
+        part: title.textContent,
+        color: chosen?.name || "Original"
+      };
+    });
+    row.append(title, select);
+    materialColorList.appendChild(row);
+    selectedMaterialColors[index] = { part: title.textContent, color: "Original" };
+  });
+}
+modelViewer?.addEventListener("load", renderMaterialColorControls);
+
 function authHeaders() {
   return {
     Authorization: `Bearer ${clientToken}`
@@ -366,6 +429,8 @@ function showSelectedImage(file) {
   }
 
   currentTaskId = null;
+  selectedMaterialColors = [];
+  colorEditor?.classList.add("hidden");
   if (submitApprovalButton) submitApprovalButton.disabled = true;
   preview.src = URL.createObjectURL(file);
   previewWrap?.classList.remove("hidden");
@@ -593,7 +658,12 @@ async function submitForApproval() {
   formData.append("customerName", customerName);
   formData.append("customerPhone", customerPhone);
   formData.append("customerEmail", customerEmail);
-  formData.append("customerNotes", $("customerNotes")?.value.trim() || "");
+  const customerNotes = $("customerNotes")?.value.trim() || "";
+  const chosenColors = selectedMaterialColors.filter(item => item && item.color !== "Original");
+  const colorSummary = chosenColors.length
+    ? "\\nCores escolhidas no modelo 3D: " + chosenColors.map(item => item.part + " — " + item.color).join("; ")
+    : "";
+  formData.append("customerNotes", customerNotes + colorSummary);
   formData.append("deadline", deadline);
   formData.append("quantity", $("quantity")?.value || "1");
   try {
