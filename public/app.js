@@ -567,7 +567,19 @@ async function submitForApproval() {
     const response = await fetch(`/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`, {
       method: "POST", headers: authHeaders(), body: formData
     });
-    const data = await response.json();
+    const responseText = await response.text();
+    let data = {};
+    if (responseText.trim()) {
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error(response.ok
+          ? "O servidor devolveu uma resposta inválida. Tenta novamente dentro de instantes."
+          : `O servidor não conseguiu concluir o envio (erro HTTP ${response.status}). Tenta novamente.`);
+      }
+    } else {
+      throw new Error(`O servidor interrompeu o envio sem devolver uma resposta (HTTP ${response.status}). Os ficheiros podem ser demasiado grandes; tenta reduzir o tamanho e repetir.`);
+    }
     if (!response.ok || !data.success) throw new Error(data.error || "Não foi possível enviar o projeto.");
     clearInterval(progressTimer);
     uploadBar.style.width = "100%";
