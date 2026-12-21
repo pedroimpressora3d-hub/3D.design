@@ -578,6 +578,8 @@ async function pollTask(taskId) {
 }
 
 async function loadPreview(taskId) {
+  selectedMaterialColors = [];
+  colorEditor?.classList.add("hidden");
   setProgress("A preparar a pré-visualização...", "A carregar o modelo 3D.", 100);
 
   const response = await fetch(
@@ -661,7 +663,7 @@ async function submitForApproval() {
   const customerNotes = $("customerNotes")?.value.trim() || "";
   const chosenColors = selectedMaterialColors.filter(item => item && item.color !== "Original");
   const colorSummary = chosenColors.length
-    ? "\\nCores escolhidas no modelo 3D: " + chosenColors.map(item => item.part + " — " + item.color).join("; ")
+    ? "\nCores escolhidas no modelo 3D: " + chosenColors.map(item => item.part + " — " + item.color).join("; ")
     : "";
   formData.append("customerNotes", customerNotes + colorSummary);
   formData.append("deadline", deadline);
