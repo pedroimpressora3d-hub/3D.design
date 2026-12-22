@@ -328,19 +328,79 @@ async function loadClientOrders() {
         meta.appendChild(line);
       });
       card.appendChild(meta);
+      // Linha cronológica completa da encomenda: pedido, estados, orçamento, produção e entrega.
       const history = Array.isArray(order.status_history) ? order.status_history : [];
-      if (history.length) {
-        const historyDetails = document.createElement("details");
-        historyDetails.style.marginTop = "10px";
-        const historySummary = document.createElement("summary");
-        historySummary.textContent = "Histórico de estados";
-        historyDetails.appendChild(historySummary);
-        for (const entry of history) {
-          const line = document.createElement("p");
-          const when = entry.changed_at ? new Date(entry.changed_at).toLocaleString("pt-PT") : "Data indisponível";
-          line.textContent = when + " — " + entry.status;
-          historyDetails.appendChild(line);
+      const timeline = [];
+      if (order.created_at) timeline.push({
+        date: new Date(order.created_at), title: "Pedido recebido pela 3D.Design",
+        detail: "O teu pedido foi registado com sucesso."
+      });
+      for (const entry of history) {
+        const statusDate = entry.changed_at ? new Date(entry.changed_at) : null;
+        let detail = "";
+        if (entry.status === "Orçamento enviado" || entry.status === "Novo orçamento enviado") {
+          const options = Array.isArray(order.quote_options) ? order.quote_options : [];
+          if (options.length) detail = options.map(option =>
+            (option.title || "Opção") + ": " + Number(option.price || 0).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })
+          ).join(" · ");
+        } else if (entry.status === "Orçamento aceite" && order.quote_options && order.quote_options[order.quote_selected_option]) {
+          const selected = order.quote_options[order.quote_selected_option];
+          detail = "Opção escolhida: " + selected.title + " — " + Number(selected.price).toLocaleString("pt-PT", { style: "currency", currency: "EUR" });
+        } else if (entry.status === "Orçamento recusado") {
+          detail = "A decisão sobre o orçamento foi registada.";
+        } else if (entry.status === "Em produção") {
+          detail = "A tua peça está a ser preparada.";
+        } else if (entry.status === "Enviado") {
+          detail = "A encomenda foi marcada como enviada.";
         }
+        timeline.push({ date: statusDate, title: entry.status, detail });
+      }
+      for (const photo of productionPhotos) {
+        timeline.push({
+          date: photo.created_at ? new Date(photo.created_at) : null,
+          title: "Nova fotografia da produção",
+          detail: photo.caption || "Foi adicionada uma atualização visual da tua peça."
+        });
+      }
+      if (order.delivery_updated_at || order.delivery_date) {
+        const deliveryDate = order.delivery_date ? String(order.delivery_date).slice(0, 10).split("-").reverse().join("/") : "";
+        timeline.push({
+          date: order.delivery_updated_at ? new Date(order.delivery_updated_at) : null,
+          title: "Entrega combinada",
+          detail: [order.delivery_location, deliveryDate, order.delivery_time].filter(Boolean).join(" · ") +
+            (order.delivery_message ? " — " + order.delivery_message : "")
+        });
+      }
+      timeline.sort((a, b) => (a.date ? a.date.getTime() : 0) - (b.date ? b.date.getTime() : 0));
+      if (timeline.length) {
+        const historyDetails = document.createElement("details");
+        historyDetails.style.cssText = "margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12)";
+        const historySummary = document.createElement("summary");
+        historySummary.textContent = "Histórico completo da encomenda (" + timeline.length + ")";
+        historyDetails.appendChild(historySummary);
+        const timelineList = document.createElement("div");
+        timelineList.style.cssText = "margin:12px 0 0 6px;padding-left:16px;border-left:2px solid rgba(255,255,255,.18)";
+        for (const event of timeline) {
+          const item = document.createElement("div");
+          item.style.cssText = "position:relative;padding:0 0 14px 10px";
+          const dot = document.createElement("span");
+          dot.style.cssText = "position:absolute;left:-23px;top:5px;width:9px;height:9px;border-radius:50%;background:#79c99e";
+          const heading = document.createElement("strong");
+          heading.textContent = event.title;
+          heading.style.cssText = "display:block;color:#f4f4f4;font-size:14px";
+          const date = document.createElement("small");
+          date.textContent = event.date && !Number.isNaN(event.date.getTime()) ? event.date.toLocaleString("pt-PT") : "Data indisponível";
+          date.style.cssText = "display:block;color:#999;font-size:11px;margin-top:3px";
+          item.append(dot, heading, date);
+          if (event.detail) {
+            const description = document.createElement("p");
+            description.textContent = event.detail;
+            description.style.cssText = "margin:5px 0 0;color:#ccc;font-size:12px;white-space:pre-wrap";
+            item.appendChild(description);
+          }
+          timelineList.appendChild(item);
+        }
+        historyDetails.appendChild(timelineList);
         card.appendChild(historyDetails);
       }
       const details = document.createElement("details");
