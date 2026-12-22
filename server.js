@@ -349,7 +349,9 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, project_name, customer_name, customer_phone, customer_email,
-             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
+             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option,
+             delivery_location, delivery_date, delivery_time, delivery_message, delivery_updated_at,
+             created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
