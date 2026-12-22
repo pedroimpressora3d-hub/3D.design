@@ -579,13 +579,13 @@ app.post('/api/client/orders', requireClient, upload.single('referenceImage'), a
     if (!customer.name || !customer.phone || !customer.email || !customer.projectName || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email, nome do projeto e prazo pretendido.' });
     }
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customer.email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
       return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
     }
     if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) {
       return res.status(400).json({ error: 'Indica uma quantidade válida entre 1 e 10000.' });
     }
-    const dateMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(customer.deadline);
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(customer.deadline);
     const date = dateMatch ? new Date(Date.UTC(+dateMatch[1], +dateMatch[2] - 1, +dateMatch[3])) : null;
     if (!date || date.getUTCFullYear() !== +dateMatch[1] || date.getUTCMonth() !== +dateMatch[2] - 1 || date.getUTCDate() !== +dateMatch[3]) {
       return res.status(400).json({ error: 'Indica uma data limite válida.' });
@@ -613,10 +613,6 @@ app.post('/api/client/orders', requireClient, upload.single('referenceImage'), a
       customer.quantity, file.buffer, file.mimetype, file.originalname
     ]);
     await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [saved.rows[0].id, saved.rows[0].status]);
-    await pool.query(
-      'UPDATE clients SET customer_name = COALESCE(NULLIF($1, \'\'), customer_name), customer_phone = COALESCE(NULLIF($2, \'\'), customer_phone), customer_email = COALESCE(NULLIF($3, \'\'), customer_email) WHERE id = $4',
-      [customer.name, customer.phone, customer.email, req.clientId]
-    ).catch(() => {});
     res.status(201).json({ success: true, orderId: saved.rows[0].id, message: 'Pedido enviado à 3D.Design com sucesso.' });
   } catch (error) {
     console.error('Erro ao receber pedido do cliente:', error);
@@ -834,7 +830,7 @@ app.post('/api/admin/orders/:id/delivery', requireAdmin, async (req, res) => {
     const date = String(req.body.date || '').trim();
     const time = String(req.body.time || '').trim();
     const message = String(req.body.message || '').trim().slice(0, 1000);
-    if (!location || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) {
+    if (!location || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
       return res.status(400).json({ error: 'Preenche o local, uma data válida e a hora.' });
     }
     const result = await pool.query(
