@@ -587,23 +587,13 @@ app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
     const baseUrl = (process.env.PUBLIC_APP_URL || 'https://threed-design-9ymj.onrender.com').replace(/\/$/, '');
     const responseUrl = baseUrl + '/quote.html?token=' + encodeURIComponent(token);
 
-    const mailResponse = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'send_quote',
-        secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
-        customer: { name: order.customer_name, email: order.customer_email },
-        projectName: order.project_name,
-        options: cleanOptions,
-        responseUrl
-      }),
-      redirect: 'follow'
+    await callApprovalScript({
+      action: 'send_quote',
+      customer: { name: order.customer_name, email: order.customer_email },
+      projectName: order.project_name,
+      options: cleanOptions,
+      responseUrl
     });
-    const mailText = await mailResponse.text();
-    let mailResult;
-    try { mailResult = JSON.parse(mailText); } catch { throw new Error('Resposta inesperada do serviço de email.'); }
-    if (!mailResponse.ok || !mailResult.success) throw new Error(mailResult.error || 'Não foi possível enviar o orçamento.');
 
     await pool.query(
       `UPDATE orders SET quote_options = $1::jsonb, quote_token_hash = $2,
