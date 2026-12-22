@@ -200,7 +200,6 @@ async function login() {
 
     clientToken = data.token;
 
-    await refreshStatus();
     await loadClientProfile();
 
     $("accessPanel")?.classList.add("hidden");
@@ -212,8 +211,6 @@ async function login() {
     );
 
     await loadClientOrders();
-    await loadClientGallery();
-    updateGenerateButton();
   } catch (error) {
     clientToken = null;
     showMessage(accessMessage, error.message, true);
@@ -508,7 +505,7 @@ function showSelectedImage(file) {
   }
 
   hideProgress();
-  updateGenerateButton();
+  if (submitApprovalButton) submitApprovalButton.disabled = !clientToken;
 }
 
 imageInput?.addEventListener("change", () => {
@@ -521,246 +518,89 @@ removeImage?.addEventListener("click", () => {
   previewWrap?.classList.add("hidden");
   currentTaskId = null;
   if (submitApprovalButton) submitApprovalButton.disabled = true;
-  updateGenerateButton();
 });
-
-async function generateModel() {
-  if (!clientToken) {
-    showMessage(notice, "Tens de introduzir primeiro o código de acesso.", true);
-    return;
-  }
-
-  const file = imageInput?.files?.[0];
-
-  if (!file) {
-    showMessage(notice, "Seleciona primeiro uma imagem.", true);
-    return;
-  }
-
-  if (remainingGenerations <= 0) {
-    showMessage(notice, "Já utilizaste as duas gerações disponíveis.", true);
-    return;
-  }
-
-  generateButton.disabled = true;
-  viewerEmpty?.classList.add("hidden");
-  modelViewer?.classList.add("hidden");
-
-  if (currentPreviewUrl) {
-    URL.revokeObjectURL(currentPreviewUrl);
-    currentPreviewUrl = null;
-  }
-
-  setProgress("A enviar imagem...", "A preparar o pedido de geração.", 5);
-
-  const formData = new FormData();
-  formData.append("image", file);
-  formData.append("quality", $("quality")?.value || "detail");
-  formData.append("texture", $("texture")?.checked ? "true" : "false");
-
-  try {
-    const response = await fetch("/api/generate", {
-      method: "POST",
-      headers: authHeaders(),
-      body: formData
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Não foi possível iniciar a geração.");
-    }
-
-    const taskId = data.taskId || data.task_id || data.id;
-
-    if (!taskId) {
-      throw new Error("O servidor não devolveu o identificador da tarefa.");
-    }
-
-    await refreshStatus();
-
-    resultName.textContent = "Modelo em preparação";
-    resultMeta.textContent = "A inteligência artificial está a trabalhar.";
-
-    await pollTask(taskId);
-  } catch (error) {
-    hideProgress();
-    viewerEmpty?.classList.remove("hidden");
-    showMessage(notice, error.message, true);
-    await refreshStatus().catch(() => {});
-  } finally {
-    updateGenerateButton();
-  }
-}
-
-generateButton?.addEventListener("click", generateModel);
-
-async function pollTask(taskId) {
-  const startedAt = Date.now();
-  const timeoutMs = 30 * 60 * 1000;
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const response = await fetch(
-      `/api/task/${encodeURIComponent(taskId)}`,
-      { headers: authHeaders() }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Não foi possível consultar a geração.");
-    }
-
-    const task = data.result || data.task || data;
-    const status = String(task.status || "").toUpperCase();
-    const progress = Number(task.progress || 0);
-
-    setProgress(
-      "A gerar modelo 3D...",
-      `Estado: ${status || "A processar"}. Aguarda, por favor.`,
-      progress
-    );
-
-    if (status === "SUCCEEDED" || status === "SUCCESS") {
-      await loadPreview(taskId);
-      return;
-    }
-
-    if (status === "FAILED" || status === "EXPIRED" || status === "CANCELED") {
-      throw new Error(
-        task.error || task.message || "A geração não foi concluída."
-      );
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-  }
-
-  throw new Error("A geração está a demorar mais do que o esperado. Tenta consultar novamente mais tarde.");
-}
-
-async function loadPreview(taskId) {
-  selectedMaterialColors = [];
-  colorEditor?.classList.add("hidden");
-  setProgress("A preparar a pré-visualização...", "A carregar o modelo 3D.", 100);
-
-  const response = await fetch(
-    `/api/task/${encodeURIComponent(taskId)}/model/glb`,
-    { headers: authHeaders() }
-  );
-
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || "Não foi possível carregar a pré-visualização.");
-  }
-
-  const modelBlob = await response.blob();
-
-  if (currentPreviewUrl) {
-    URL.revokeObjectURL(currentPreviewUrl);
-  }
-
-  currentPreviewUrl = URL.createObjectURL(modelBlob);
-
-  currentTaskId = taskId;
-  if (submitApprovalButton) submitApprovalButton.disabled = false;
-  modelViewer.src = currentPreviewUrl;
-  modelViewer.classList.remove("hidden");
-  viewerEmpty?.classList.add("hidden");
-
-  hideProgress();
-
-  resultName.textContent = "Modelo 3D concluído";
-  resultMeta.textContent = "Pré-visualização disponível";
-
-  showMessage(notice, "Modelo gerado com sucesso.");
-  await refreshStatus();
-}
-
 
 async function submitForApproval() {
   const file = imageInput?.files?.[0];
-  if (!clientToken || !currentTaskId || !file) {
-    showMessage(notice, "Não foi possível preparar o envio. Seleciona novamente a imagem e gera o modelo.", true);
+  if (!clientToken) {
+    showMessage(notice, "Tens de entrar com o teu código de acesso.", true);
+    return;
+  }
+  if (!file) {
+    showMessage(notice, "Seleciona primeiro a fotografia do projeto.", true);
     return;
   }
   const customerName = $("customerName")?.value.trim();
   const customerPhone = $("customerPhone")?.value.trim();
   const customerEmail = $("customerEmail")?.value.trim();
+  const projectName = $("projectName")?.value.trim();
   const deadline = $("deadline")?.value;
-  if (!customerName || !customerPhone || !customerEmail || !deadline) {
-    showMessage(notice, "Preenche nome, contacto, email e data limite de entrega.", true);
-    return;
-  }
-  try {
-    const profileResponse = await fetch('/api/client/profile', { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: customerName, phone: customerPhone, email: customerEmail }) });
-    const profileData = await profileResponse.json();
-    if (!profileResponse.ok) throw new Error(profileData.error || 'Não foi possível guardar os teus dados.');
-  } catch (error) {
-    showMessage(notice, error.message, true);
+  const quantity = $("quantity")?.value || "1";
+  if (!customerName || !customerPhone || !customerEmail || !projectName || !deadline) {
+    showMessage(notice, "Preenche nome, contacto, email, nome do projeto e prazo pretendido.", true);
     return;
   }
   if (deadline < todayLocalISO()) {
-    showMessage(notice, "A data limite de entrega não pode ser anterior à data de hoje.", true);
+    showMessage(notice, "O prazo não pode ser anterior à data de hoje.", true);
     deadlineInput?.focus();
     return;
   }
+
   submitApprovalButton.disabled = true;
   uploadStatus?.classList.remove("hidden");
-  uploadTitle.textContent = "A enviar os ficheiros para a 3D.Design...";
-  uploadText.textContent = "Estamos a guardar o STL, o modelo 3D e a imagem original no Google Drive. Não feches esta página.";
-  uploadBar.style.width = "12%";
-  let visualProgress = 12;
+  uploadTitle.textContent = "A enviar o teu pedido...";
+  uploadText.textContent = "Estamos a enviar a fotografia e os teus dados à 3D.Design.";
+  uploadBar.style.width = "15%";
+  let visualProgress = 15;
   const progressTimer = setInterval(() => {
-    visualProgress = Math.min(92, visualProgress + 2);
-    uploadBar.style.width = visualProgress + "%";
-    if (visualProgress > 55) uploadText.textContent = "O envio está a demorar um pouco. Continua nesta página; os ficheiros estão a ser processados.";
-  }, 2000);
-  const formData = new FormData();
-  formData.append("image", file);
-  formData.append("projectName", file.name);
-  formData.append("customerName", customerName);
-  formData.append("customerPhone", customerPhone);
-  formData.append("customerEmail", customerEmail);
-  const customerNotes = $("customerNotes")?.value.trim() || "";
-  const chosenColors = selectedMaterialColors.filter(item => item && item.color !== "Original");
-  const colorSummary = chosenColors.length
-    ? "\nCores escolhidas no modelo 3D: " + chosenColors.map(item => item.part + " — " + item.color).join("; ")
-    : "";
-  formData.append("customerNotes", customerNotes + colorSummary);
-  formData.append("deadline", deadline);
-  formData.append("quantity", $("quantity")?.value || "1");
+    visualProgress = Math.min(90, visualProgress + 3);
+    if (uploadBar) uploadBar.style.width = visualProgress + "%";
+  }, 900);
+
   try {
-    const response = await fetch(`/api/task/${encodeURIComponent(currentTaskId)}/submit-approval`, {
-      method: "POST", headers: authHeaders(), body: formData
+    const profileResponse = await fetch('/api/client/profile', {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: customerName, phone: customerPhone, email: customerEmail })
     });
-    const responseText = await response.text();
-    let data = {};
-    if (responseText.trim()) {
-      try {
-        data = JSON.parse(responseText);
-      } catch {
-        throw new Error(response.ok
-          ? "O servidor devolveu uma resposta inválida. Tenta novamente dentro de instantes."
-          : `O servidor não conseguiu concluir o envio (erro HTTP ${response.status}). Tenta novamente.`);
-      }
-    } else {
-      throw new Error(`O servidor interrompeu o envio sem devolver uma resposta (HTTP ${response.status}). Os ficheiros podem ser demasiado grandes; tenta reduzir o tamanho e repetir.`);
-    }
-    if (!response.ok || !data.success) throw new Error(data.error || "Não foi possível enviar o projeto.");
+    const profileData = await profileResponse.json().catch(() => ({}));
+    if (!profileResponse.ok) throw new Error(profileData.error || 'Não foi possível guardar os teus dados.');
+
+    const formData = new FormData();
+    formData.append("referenceImage", file);
+    formData.append("customerName", customerName);
+    formData.append("customerPhone", customerPhone);
+    formData.append("customerEmail", customerEmail);
+    formData.append("projectName", projectName);
+    formData.append("notes", $("customerNotes")?.value.trim() || "");
+    formData.append("deadline", deadline);
+    formData.append("quantity", quantity);
+
+    const response = await fetch("/api/client/orders", {
+      method: "POST",
+      headers: authHeaders(),
+      body: formData
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) throw new Error(data.error || "Não foi possível enviar o pedido.");
+
     clearInterval(progressTimer);
-    uploadBar.style.width = "100%";
-    uploadTitle.textContent = "Encomenda recebida com sucesso!";
-    uploadText.textContent = "A 3D.Design recebeu os ficheiros. Foi enviada uma confirmação para o teu email. Aguarda a nossa resposta.";
-    showMessage(notice, "Projeto enviado para aprovação!");
-    submitApprovalButton.textContent = "Enviado para aprovação";
-    submitApprovalButton.disabled = true;
+    if (uploadBar) uploadBar.style.width = "100%";
+    uploadTitle.textContent = "Pedido recebido com sucesso!";
+    uploadText.textContent = "A 3D.Design recebeu a tua fotografia e os teus dados. Entraremos em contacto após analisar o pedido.";
+    submitApprovalButton.textContent = "Pedido enviado";
+    showMessage(notice, "O teu pedido foi enviado à 3D.Design.");
+    imageInput.value = "";
+    preview.src = "";
+    previewWrap?.classList.add("hidden");
+    await loadClientOrders();
   } catch (error) {
     clearInterval(progressTimer);
-    uploadTitle.textContent = "Não foi possível concluir o envio";
-    uploadText.textContent = error.message + " Podes tentar novamente; mantém esta página aberta.";
+    uploadTitle.textContent = "Não foi possível enviar";
+    uploadText.textContent = error.message;
     showMessage(notice, error.message, true);
     submitApprovalButton.disabled = false;
-    submitApprovalButton.textContent = "Tentar enviar novamente";
+    submitApprovalButton.textContent = "Enviar pedido à 3D.Design";
   }
 }
 submitApprovalButton?.addEventListener("click", submitForApproval);
