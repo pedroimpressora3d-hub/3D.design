@@ -476,6 +476,7 @@ function showSelectedImage(file) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
     showMessage(notice, "Escolhe uma imagem JPG, PNG ou WEBP.", true);
     imageInput.value = "";
+    if (submitApprovalButton) submitApprovalButton.disabled = true;
     updateGenerateButton();
     return;
   }
