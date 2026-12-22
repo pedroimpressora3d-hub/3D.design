@@ -555,6 +555,45 @@ function renderOrders() {
       const heading = document.createElement('strong');
       heading.textContent = order.legacy ? 'Registo antigo — dados por completar' : 'Dados completos do pedido';
       detailCell.appendChild(heading);
+      if (!order.legacy) {
+        const previewHeading = document.createElement('h4');
+        previewHeading.textContent = 'Pré-visualização do modelo 3D';
+        previewHeading.style.margin = '18px 0 8px';
+        const previewStatus = document.createElement('p');
+        previewStatus.textContent = order.has_model_preview_image
+          ? 'Já existe uma pré-visualização. Podes substituí-la abaixo.'
+          : 'Ainda não foi carregada nenhuma pré-visualização. O cliente verá a imagem assim que a adicionares.';
+        const previewInput = document.createElement('input');
+        previewInput.type = 'file';
+        previewInput.accept = 'image/jpeg,image/png,image/webp';
+        previewInput.style.display = 'block';
+        previewInput.style.margin = '8px 0';
+        const previewSave = document.createElement('button');
+        previewSave.textContent = order.has_model_preview_image ? 'Substituir pré-visualização' : 'Carregar pré-visualização';
+        const previewMessage = document.createElement('p');
+        previewMessage.className = 'message';
+        previewSave.addEventListener('click', async () => {
+          const file = previewInput.files && previewInput.files[0];
+          if (!file) { previewMessage.textContent = 'Seleciona primeiro a imagem do modelo 3D.'; return; }
+          const form = new FormData();
+          form.append('modelPreviewImage', file);
+          previewSave.disabled = true;
+          previewMessage.textContent = 'A guardar imagem...';
+          try {
+            await api('/api/admin/orders/' + order.id + '/model-preview', { method: 'POST', body: form });
+            order.has_model_preview_image = true;
+            previewStatus.textContent = 'Pré-visualização disponível na área privada do cliente.';
+            previewSave.textContent = 'Substituir pré-visualização';
+            previewInput.value = '';
+            previewMessage.textContent = 'Imagem carregada com sucesso.';
+          } catch (error) {
+            previewMessage.textContent = error.message;
+          } finally {
+            previewSave.disabled = false;
+          }
+        });
+        detailCell.append(previewHeading, previewStatus, previewInput, previewSave, previewMessage);
+      }
       const history = Array.isArray(order.status_history) ? order.status_history : [];
       const historyHeading = document.createElement('h4');
       historyHeading.textContent = 'Histórico de estados';
