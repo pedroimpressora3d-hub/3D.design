@@ -1072,8 +1072,8 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     }
 
     const ownership = await pool.query(
-      \`SELECT c.code_label FROM client_tasks t JOIN clients c ON c.id = t.client_id
-       WHERE t.client_id = $1 AND t.task_id = $2\`,
+      `SELECT c.code_label FROM client_tasks t JOIN clients c ON c.id = t.client_id
+       WHERE t.client_id = $1 AND t.task_id = $2`,
       [req.clientId, req.params.id]
     );
     if (!ownership.rowCount) return res.status(404).json({ error: 'Tarefa não encontrada.' });
@@ -1099,7 +1099,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit'
     }).formatToParts(new Date());
     const todayValues = Object.fromEntries(todayParts.map(part => [part.type, part.value]));
-    const lisbonToday = \`\${todayValues.year}-\${todayValues.month}-\${todayValues.day}\`;
+    const lisbonToday = `${todayValues.year}-${todayValues.month}-${todayValues.day}`;
     if (!validDeadline) return res.status(400).json({ error: 'Indica uma data limite de entrega válida.' });
     if (customer.deadline < lisbonToday) return res.status(400).json({ error: 'A data limite de entrega não pode ser anterior à data de hoje.' });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
@@ -1111,7 +1111,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     }
 
     const taskResponse = await fetch(
-      \`\${API}/tasks/\${encodeURIComponent(req.params.id)}\`,
+      `${API}/tasks/${encodeURIComponent(req.params.id)}`,
       { headers: apiHeaders() }
     );
     const task = await taskResponse.json().catch(() => ({}));
@@ -1132,9 +1132,9 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     // Descarrega cada modelo para armazenamento temporário, sem criar uma cópia Base64 gigante em memória.
     const downloadToTemp = async (url, label) => {
       const response = await fetch(url);
-      if (!response.ok) throw new Error(\`Não foi possível obter o ficheiro \${label}.\`);
-      if (!response.body) throw new Error(\`Não foi possível ler o ficheiro \${label}.\`);
-      const tempPath = path.join(os.tmpdir(), \`3ddesign-\${crypto.randomUUID()}.tmp\`);
+      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
+      if (!response.body) throw new Error(`Não foi possível ler o ficheiro ${label}.`);
+      const tempPath = path.join(os.tmpdir(), `3ddesign-${crypto.randomUUID()}.tmp`);
       const handle = await fs.open(tempPath, 'w');
       tempFiles.push(tempPath);
       let size = 0;
@@ -1150,7 +1150,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       } finally {
         await handle.close();
       }
-      if (!size) throw new Error(\`O ficheiro \${label} está vazio.\`);
+      if (!size) throw new Error(`O ficheiro ${label} está vazio.`);
       return { path: tempPath, size };
     };
 
@@ -1188,7 +1188,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
           if (handle) {
             chunk = Buffer.allocUnsafe(length);
             const read = await handle.read(chunk, 0, length, offset);
-            if (read.bytesRead !== length) throw new Error(\`Falha ao ler o bloco do ficheiro \${file.name}.\`);
+            if (read.bytesRead !== length) throw new Error(`Falha ao ler o bloco do ficheiro ${file.name}.`);
           } else {
             chunk = source.buffer.subarray(offset, offset + length);
           }
@@ -1202,7 +1202,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
             base64: chunk.toString('base64')
           });
           if (result.complete) {
-            if (!result.fileId) throw new Error(\`O Drive não confirmou o ficheiro \${file.name}.\`);
+            if (!result.fileId) throw new Error(`O Drive não confirmou o ficheiro ${file.name}.`);
             completedFiles.push({ id: result.fileId, name: file.name, mimeType: file.mimeType, size: file.size });
           }
         }
@@ -1230,7 +1230,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       files: completedFiles
     });
 
-    const savedOrder = await pool.query(\`
+    const savedOrder = await pool.query(`
       INSERT INTO orders (
         client_id, code_label, task_id, project_name,
         customer_name, customer_phone, customer_email,
@@ -1251,7 +1251,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
         legacy = FALSE,
         updated_at = NOW()
       RETURNING id, status
-    \`, [
+    `, [
       req.clientId, clientId, req.params.id, projectName,
       customer.name, customer.phone, customer.email,
       customer.notes, customer.deadline, customer.quantity,
