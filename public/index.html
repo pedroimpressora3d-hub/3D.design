@@ -134,23 +134,23 @@
 
     <main>
       <section class="intro">
-        <div class="eyebrow">✦ CRIAÇÃO 3D COM INTELIGÊNCIA ARTIFICIAL</div>
-        <h1>Da imagem ao <span>objeto 3D.</span></h1>
-        <p>Carrega uma imagem. A IA transforma-a num modelo tridimensional para explorares em 3D.</p>
+        <div class="eyebrow">✦ PEDIDOS PERSONALIZADOS 3D.DESIGN</div>
+        <h1>A tua ideia começa <span>com uma fotografia.</span></h1>
+        <p>Envia-nos uma fotografia e explica o que pretendes. A nossa equipa analisa o pedido e entra em contacto contigo.</p>
       </section>
 
 
       <section class="intro-tutorial" aria-label="Como funciona a 3D.Design">
         <div class="tutorial-brand"><span class="tutorial-brand-mark">3D</span><span>3D.DESIGN</span></div>
         <h2>Como funciona a Área do Cliente</h2>
-        <p class="tutorial-lead">Vê os passos para transformar uma imagem numa ideia em 3D e enviar o projeto à nossa equipa.</p>
+        <p class="tutorial-lead">É simples: envia a fotografia, indica os detalhes e recebe uma resposta da nossa equipa.</p>
         <div class="tutorial-stage" aria-live="off">
           <article class="tutorial-step"><span class="step-number">1</span><span class="step-symbol">⌑</span><h3>Acede com o teu código</h3><p>Introduz o código individual que recebeste da 3D.Design.</p></article>
           <article class="tutorial-step"><span class="step-number">2</span><span class="step-symbol">▧</span><h3>Carrega uma imagem</h3><p>Escolhe uma fotografia, desenho ou imagem de referência.</p></article>
-          <article class="tutorial-step"><span class="step-number">3</span><span class="step-symbol">◇</span><h3>Gera o modelo 3D</h3><p>A inteligência artificial transforma a imagem num modelo tridimensional.</p></article>
-          <article class="tutorial-step"><span class="step-number">4</span><span class="step-symbol">◈</span><h3>Visualiza o resultado</h3><p>Roda e explora o modelo na pré-visualização 3D.</p></article>
-          <article class="tutorial-step"><span class="step-number">5</span><span class="step-symbol">▦</span><h3>Consulta a tua galeria</h3><p>Revê as tuas tentativas, imagens e projetos anteriores.</p></article>
-          <article class="tutorial-step"><span class="step-number">6</span><span class="step-symbol">➤</span><h3>Envia para aprovação</h3><p>Preenche os dados da encomenda e envia o projeto à nossa equipa.</p></article>
+          <article class="tutorial-step"><span class="step-number">3</span><span class="step-symbol">◇</span><h3>Indica o que pretendes</h3><p>Explica os detalhes, quantidade e prazo pretendido.</p></article>
+          <article class="tutorial-step"><span class="step-number">4</span><span class="step-symbol">◈</span><h3>Envia o pedido</h3><p>A fotografia e os teus dados chegam diretamente à 3D.Design.</p></article>
+          <article class="tutorial-step"><span class="step-number">5</span><span class="step-symbol">▦</span><h3>Aguarda a nossa análise</h3><p>Vamos analisar a tua ideia e contactar-te.</p></article>
+          <article class="tutorial-step"><span class="step-number">6</span><span class="step-symbol">➤</span><h3>Acompanha a encomenda</h3><p>Depois de criado, podes acompanhar o estado na tua área privada.</p></article>
         </div>
         <div class="tutorial-progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <p class="tutorial-foot">APRESENTAÇÃO ANIMADA · 3D.DESIGN PORTUGAL</p>
@@ -182,135 +182,43 @@
           <div id="clientOrders" class="client-order-list"><p class="client-orders-empty">A carregar as tuas encomendas...</p></div>
         </div>
 
-        <section class="panel client-gallery">
-          <h2>A minha galeria</h2>
-          <p class="client-gallery-intro">Aqui podes rever as imagens que enviaste e os modelos 3D das tuas tentativas anteriores.</p>
-          <div id="clientGallery" class="client-gallery-list"><p class="client-orders-empty">A carregar a tua galeria...</p></div>
-        </section>
-
-        <div class="exhausted-notice hidden" id="exhaustedNotice" role="status" aria-live="polite">
-          <strong>As tuas tentativas foram utilizadas.</strong>
-          <p>Já não tens gerações disponíveis neste código. Contacta a 3D.Design para pedir mais tentativas.</p>
-        </div>
-
         <div class="panel controls">
           <div class="panel-heading">
-            <div><span class="step">01</span><h2>Imagem de referência</h2></div>
+            <div><span class="step">01</span><h2>Envia a tua fotografia</h2></div>
             <span class="subtle">JPG · PNG · WEBP</span>
           </div>
-
+          <p>Carrega uma fotografia nítida da peça ou ideia que gostarias de criar. Não é necessário gerar nenhum modelo.</p>
           <label class="dropzone" id="dropzone" for="imageInput">
             <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp" />
             <div class="upload-icon">↑</div>
-            <strong>Arrasta a imagem para aqui</strong>
-            <span>ou <u>escolhe um ficheiro</u> no teu dispositivo</span>
-            <small>Máximo 20 MB · Recomendada uma imagem nítida</small>
+            <strong>Seleciona a fotografia</strong>
+            <span>ou escolhe um ficheiro no teu dispositivo</span>
+            <small>Máximo 20 MB · JPG, PNG ou WEBP</small>
           </label>
-
           <div class="preview-wrap hidden" id="previewWrap">
-            <img id="preview" alt="Imagem selecionada">
-            <div class="file-info">
-              <b id="fileName"></b>
-              <span id="fileSize"></span>
-            </div>
+            <img id="preview" alt="Fotografia selecionada">
+            <div class="file-info"><b id="fileName"></b><span id="fileSize"></span></div>
             <button class="text-button" id="removeImage" type="button">Remover</button>
           </div>
-
-          <div class="settings-block">
-            <div class="panel-heading compact">
-              <div><span class="step">02</span><h2>Definições do modelo</h2></div>
-            </div>
-
-            <label class="field-label" for="quality">Qualidade da geometria</label>
-            <select id="quality">
-              <option value="detail">Detalhe elevado — recomendado</option>
-              <option value="clean">Topologia simplificada — modelo leve</option>
-            </select>
-
-            <label class="toggle-row">
-              <span><b>Gerar texturas</b><small>Manter as cores e o aspeto da imagem</small></span>
-              <input id="texture" type="checkbox" checked>
-              <i></i>
-            </label>
-          </div>
-
-          <button class="generate" id="generate" disabled>
-            <span>✦</span> Gerar modelo 3D <span class="arrow">→</span>
-          </button>
-
-          <p class="fineprint">
-            Cada código permite um máximo de 2 gerações.
-          </p>
-        </div>
-
-        <div class="panel result-panel">
-          <div class="panel-heading">
-            <div><span class="step">03</span><h2>Pré-visualização 3D</h2></div>
-            <span class="live-label"><i></i> VISUALIZADOR</span>
-          </div>
-
-          <div class="viewer" id="viewer">
-            <div class="viewer-empty" id="viewerEmpty">
-              <div class="cube">◇</div>
-              <b>O teu modelo aparecerá aqui</b>
-              <span>Carrega uma imagem e inicia a geração.</span>
-            </div>
-
-            <model-viewer
-              id="modelViewer"
-              class="hidden"
-              camera-controls
-              auto-rotate
-              shadow-intensity="1"
-              exposure="1"
-              environment-image="neutral"
-              alt="Modelo 3D gerado">
-            </model-viewer>
-
-            <div class="progress-card hidden" id="progressCard">
-              <div class="spinner"></div>
-              <b id="progressTitle">A preparar a geração...</b>
-              <span id="progressText">A IA está a analisar a imagem.</span>
-              <div class="progress-track"><i id="progressBar"></i></div>
-            </div>
-          </div>
-
-          <section class="color-editor hidden" id="colorEditor" aria-live="polite">
-            <h3>Cores do modelo</h3>
-            <p>Escolhe uma cor para cada material identificado no modelo 3D. A alteração é apenas visual e não consome uma nova geração.</p>
-            <div id="materialColorList" class="material-color-list"></div>
-            <small id="colorEditorHint">As cores escolhidas serão incluídas nos detalhes da encomenda.</small>
-          </section>
-
-          <div class="result-footer">
-            <div>
-              <b id="resultName">À espera de uma imagem</b>
-              <small id="resultMeta">Pré-visualização 3D</small>
-            </div>
-          </div>
-
           <div class="approval-form" id="approvalForm">
-            <h3>Dados da encomenda</h3>
-            <p>Os teus dados ficam guardados neste código após o primeiro envio. Nos próximos pedidos, aparecem automaticamente preenchidos.</p>
+            <h3>Informações do pedido</h3>
+            <p>Preenche os teus dados para podermos analisar e responder ao teu pedido.</p>
             <label>Nome<input id="customerName" type="text" autocomplete="name" required></label>
             <label>Contacto<input id="customerPhone" type="tel" autocomplete="tel" required></label>
             <label>Email<input id="customerEmail" type="email" autocomplete="email" required></label>
+            <label>O que pretendes criar?<input id="projectName" type="text" maxlength="160" placeholder="Ex.: Figura personalizada, suporte, decoração..." required></label>
             <label>Número de unidades<input id="quantity" type="number" min="1" max="10000" step="1" value="1" required></label>
-            <label>Data limite para entrega<input id="deadline" type="date" min="" required></label>
-            <label>Observações<textarea id="customerNotes" rows="3" placeholder="Detalhes ou pedidos especiais (opcional)"></textarea></label>
-            <button class="generate" id="submitApproval" type="button" disabled>Enviar encomenda para aprovação <span class="arrow">→</span></button>
+            <label>Prazo pretendido<input id="deadline" type="date" min="" required></label>
+            <label>Observações<textarea id="customerNotes" rows="3" placeholder="Tamanho, cores, detalhes ou outros pedidos (opcional)"></textarea></label>
+            <button class="generate" id="submitApproval" type="button" disabled>Enviar pedido à 3D.Design <span class="arrow">→</span></button>
             <div class="upload-status hidden" id="uploadStatus" role="status" aria-live="polite">
               <div class="upload-spinner"></div>
               <b id="uploadTitle">A preparar o envio...</b>
-              <p id="uploadText">Não feches esta página enquanto guardamos os ficheiros.</p>
+              <p id="uploadText">Não feches esta página enquanto enviamos o pedido.</p>
               <div class="progress-track"><i id="uploadBar"></i></div>
-              <small>O envio pode demorar alguns minutos.</small>
             </div>
           </div>
-
-          <div class="notice" id="notice" role="status">
-            Os modelos gerados devem ser verificados pela 3D.Design antes da impressão.
-          </div>
+          <div class="notice" id="notice" role="status">A nossa equipa irá analisar a fotografia e contactar-te com os próximos passos.</div>
         </div>
       </section>
 
