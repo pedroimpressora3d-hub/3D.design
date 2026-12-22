@@ -330,6 +330,8 @@ async function loadClientOrders() {
       card.appendChild(meta);
       // Linha cronológica completa da encomenda: pedido, estados, orçamento, produção e entrega.
       const history = Array.isArray(order.status_history) ? order.status_history : [];
+      const latestQuoteHistoryIndex = history.reduce((latest, entry, index) =>
+        ["Orçamento enviado", "Novo orçamento enviado"].includes(entry.status) ? index : latest, -1);
       const timeline = [];
       if (order.created_at) timeline.push({
         date: new Date(order.created_at), title: "Pedido recebido pela 3D.Design",
@@ -338,7 +340,7 @@ async function loadClientOrders() {
       for (const entry of history) {
         const statusDate = entry.changed_at ? new Date(entry.changed_at) : null;
         let detail = "";
-        if (entry.status === "Orçamento enviado" || entry.status === "Novo orçamento enviado") {
+        if ((entry.status === "Orçamento enviado" || entry.status === "Novo orçamento enviado") && history.indexOf(entry) === latestQuoteHistoryIndex) {
           const options = Array.isArray(order.quote_options) ? order.quote_options : [];
           if (options.length) detail = options.map(option =>
             (option.title || "Opção") + ": " + Number(option.price || 0).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })
