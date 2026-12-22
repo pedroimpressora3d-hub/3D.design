@@ -544,7 +544,7 @@ function renderOrders() {
     const detailsCell = document.createElement('td');
     const detailsButton = document.createElement('button');
     detailsButton.textContent = 'Detalhes';
-    detailsButton.addEventListener('click', () => {
+    detailsButton.addEventListener('click', async () => {
       const existing = body.querySelector('[data-details-for="' + order.id + '"]');
       if (existing) { existing.remove(); detailsButton.textContent = 'Detalhes'; return; }
       const detailRow = document.createElement('tr');
