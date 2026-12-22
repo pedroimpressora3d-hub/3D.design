@@ -211,6 +211,7 @@ async function login() {
     );
 
     await loadClientOrders();
+    if (submitApprovalButton) submitApprovalButton.disabled = !imageInput?.files?.length;
   } catch (error) {
     clientToken = null;
     showMessage(accessMessage, error.message, true);
