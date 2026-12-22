@@ -277,6 +277,40 @@ async function loadClientOrders() {
         }
         card.appendChild(images);
       }
+      const productionPhotos = Array.isArray(order.production_photos) ? order.production_photos : [];
+      if (productionPhotos.length) {
+        const productionSection = document.createElement("section");
+        productionSection.style.cssText = "margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)";
+        const productionHeading = document.createElement("h4");
+        productionHeading.textContent = "Fotografias da produção";
+        productionHeading.style.margin = "0 0 10px";
+        productionSection.appendChild(productionHeading);
+        const productionGrid = document.createElement("div");
+        productionGrid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px";
+        for (const photo of productionPhotos) {
+          const item = document.createElement("div");
+          item.style.cssText = "background:rgba(255,255,255,.035);padding:8px;border-radius:9px";
+          const image = document.createElement("img");
+          image.alt = photo.caption || "Fotografia da produção";
+          image.loading = "lazy";
+          image.style.cssText = "width:100%;height:150px;object-fit:cover;border-radius:7px;background:#111318";
+          try {
+            const photoResponse = await fetch("/api/client/production-photos/" + encodeURIComponent(photo.id) + "/image", { headers: authHeaders(), cache: "no-store" });
+            if (photoResponse.ok) image.src = URL.createObjectURL(await photoResponse.blob());
+            else image.alt = "Fotografia indisponível";
+          } catch { image.alt = "Não foi possível carregar a fotografia"; }
+          const caption = document.createElement("p");
+          caption.textContent = photo.caption || "Atualização da produção";
+          caption.style.cssText = "font-size:12px;color:#ddd;margin:8px 0 4px;white-space:pre-wrap";
+          const date = document.createElement("small");
+          date.textContent = photo.created_at ? new Date(photo.created_at).toLocaleString("pt-PT") : "";
+          date.style.color = "#999";
+          item.append(image, caption, date);
+          productionGrid.appendChild(item);
+        }
+        productionSection.appendChild(productionGrid);
+        card.appendChild(productionSection);
+      }
       const status = document.createElement("span");
       status.className = "client-order-status";
       status.textContent = order.status || "Pendente";
