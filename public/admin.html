@@ -103,7 +103,7 @@
 
     <div class="panel" id="manualOrderPanel">
       <h2>+ Criar encomenda manual</h2>
-      <p>Carrega a fotografia recebida do cliente. O projeto ficará associado ao código pessoal do cliente (reutiliza o acesso existente quando o email ou o código correspondem), sem consumir tentativas de geração 3D.</p>
+      <p>Carrega a fotografia recebida do cliente e, se já preparaste o modelo, a respetiva imagem de pré-visualização. O projeto fica associado ao código pessoal do cliente, sem consumir tentativas de geração 3D.</p>
       <div class="calc-grid">
         <div><label for="manualCustomerName">Nome do cliente</label><input id="manualCustomerName" maxlength="120"></div>
         <div><label for="manualCustomerPhone">Contacto</label><input id="manualCustomerPhone" maxlength="40" placeholder="+351..."></div>
@@ -115,7 +115,9 @@
       <label for="manualNotes" style="display:block;color:#bbb;font-size:13px;margin-top:12px">Observações (opcional)</label>
       <input id="manualNotes" maxlength="2000" placeholder="Detalhes do pedido">
       <label for="manualReferenceImage" style="display:block;color:#bbb;font-size:13px;margin-top:12px">Fotografia do projeto (JPG, PNG ou WEBP)</label>
-      <input id="manualReferenceImage" type="file" accept="image/jpeg,image/png,image/webp">
+      <input id="manualReferenceImage" type="file" accept="image/jpeg,image/png,image/webp" required>
+      <label for="manualModelPreviewImage" style="display:block;color:#bbb;font-size:13px;margin-top:12px">Imagem do modelo 3D preparado pela 3D.Design (opcional)</label>
+      <input id="manualModelPreviewImage" type="file" accept="image/jpeg,image/png,image/webp">
       <button id="createManualOrderButton" type="button">Criar encomenda manual</button>
       <div class="message" id="manualOrderMessage"></div>
       <div class="code" id="manualOrderCode"></div>
@@ -247,18 +249,19 @@ async function api(url, options = {}) {
 
 let manualOrderCode = '';
 $('createManualOrderButton').addEventListener('click', async () => {
-  const file = $('manualReferenceImage').files[0], message = $('manualOrderMessage');
-  if (!file) { message.textContent = 'Seleciona a fotografia do projeto.'; return; }
+  const file = $('manualReferenceImage').files[0], modelPreview = $('manualModelPreviewImage').files[0], message = $('manualOrderMessage');
+  if (!file) { message.textContent = 'Seleciona a fotografia original do projeto.'; return; }
   const form = new FormData();
   for (const [key,id] of Object.entries({customerName:'manualCustomerName',customerPhone:'manualCustomerPhone',customerEmail:'manualCustomerEmail',projectName:'manualProjectName',quantity:'manualQuantity',deadline:'manualDeadline',notes:'manualNotes'})) form.append(key, $(id).value.trim());
   form.append('referenceImage', file);
+  if (modelPreview) form.append('modelPreviewImage', modelPreview);
   const button = $('createManualOrderButton'); button.disabled = true; message.textContent = 'A criar encomenda...';
   try {
     const response = await fetch('/api/admin/manual-orders', { method:'POST', headers:{'X-Admin-Secret':adminSecret}, body:form });
     const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || 'Não foi possível criar.');
     manualOrderCode = data.code; $('manualOrderCode').textContent = 'Código do cliente: ' + data.code;
     $('manualOrderShareButton').classList.remove('hidden');
-    message.textContent = 'Encomenda #' + data.orderId + ' criada. Não foram consumidas tentativas Meshy.';
+    message.textContent = 'Encomenda #' + data.orderId + ' criada' + (modelPreview ? ' com as duas imagens.' : '. Podes acrescentar a pré-visualização numa futura edição.') + ' Não foram consumidas tentativas Meshy.';
     await refreshClients(); await refreshOrders();
   } catch(error) { message.textContent = error.message; } finally { button.disabled = false; }
 });
