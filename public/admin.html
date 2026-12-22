@@ -595,7 +595,72 @@ function renderOrders() {
         });
         detailCell.append(previewHeading, previewStatus, previewInput, previewSave, previewMessage);
       }
-      const history = Array.isArray(order.status_history) ? order.status_history : [];
+      const productionPhotosHeading = document.createElement('h4');
+        productionPhotosHeading.textContent = 'Fotografias da produção';
+        productionPhotosHeading.style.margin = '18px 0 8px';
+        const productionPhotosIntro = document.createElement('p');
+        productionPhotosIntro.textContent = 'Adiciona fotografias para o cliente acompanhar a evolução desta encomenda.';
+        const productionPhotoInput = document.createElement('input');
+        productionPhotoInput.type = 'file';
+        productionPhotoInput.accept = 'image/jpeg,image/png,image/webp';
+        productionPhotoInput.style.display = 'block';
+        productionPhotoInput.style.margin = '8px 0';
+        const productionCaption = document.createElement('input');
+        productionCaption.type = 'text';
+        productionCaption.maxLength = 500;
+        productionCaption.placeholder = 'Descrição da fotografia (opcional)';
+        productionCaption.style.cssText = 'display:block;width:100%;margin:8px 0;padding:12px;background:#101114;color:white;border:1px solid #444;border-radius:7px';
+        const productionSave = document.createElement('button');
+        productionSave.textContent = 'Adicionar fotografia';
+        const productionMessage = document.createElement('p');
+        productionMessage.className = 'message';
+        const productionGallery = document.createElement('div');
+        productionGallery.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px';
+        async function loadProductionPhotosAdmin() {
+          productionGallery.innerHTML = '';
+          try {
+            const result = await api('/api/admin/orders/' + order.id + '/production-photos');
+            for (const photo of (result.photos || [])) {
+              const item = document.createElement('div');
+              item.style.cssText = 'background:#101114;padding:8px;border-radius:8px';
+              const image = document.createElement('img');
+              image.alt = photo.caption || 'Fotografia da produção';
+              image.style.cssText = 'width:100%;height:130px;object-fit:cover;border-radius:6px';
+              const imageResponse = await fetch('/api/admin/production-photos/' + photo.id + '/image', { headers: { 'X-Admin-Secret': adminSecret }, cache: 'no-store' });
+              if (imageResponse.ok) image.src = URL.createObjectURL(await imageResponse.blob());
+              else image.alt = 'Fotografia indisponível';
+              const caption = document.createElement('p');
+              caption.textContent = photo.caption || 'Sem descrição';
+              caption.style.cssText = 'font-size:12px;color:#ddd;white-space:normal';
+              const date = document.createElement('small');
+              date.textContent = new Date(photo.created_at).toLocaleString('pt-PT');
+              date.style.color = '#999';
+              item.append(image, caption, date);
+              productionGallery.appendChild(item);
+            }
+            if (!result.photos?.length) productionGallery.textContent = 'Ainda não foram adicionadas fotografias.';
+          } catch (error) { productionGallery.textContent = error.message; }
+        }
+        productionSave.addEventListener('click', async () => {
+          const file = productionPhotoInput.files && productionPhotoInput.files[0];
+          if (!file) { productionMessage.textContent = 'Seleciona primeiro uma fotografia.'; return; }
+          const form = new FormData();
+          form.append('productionPhoto', file);
+          form.append('caption', productionCaption.value);
+          productionSave.disabled = true;
+          productionMessage.textContent = 'A guardar fotografia...';
+          try {
+            await api('/api/admin/orders/' + order.id + '/production-photos', { method: 'POST', body: form });
+            productionPhotoInput.value = '';
+            productionCaption.value = '';
+            productionMessage.textContent = 'Fotografia adicionada. O cliente já a pode consultar.';
+            await loadProductionPhotosAdmin();
+          } catch (error) { productionMessage.textContent = error.message; }
+          finally { productionSave.disabled = false; }
+        });
+        detailCell.append(productionPhotosHeading, productionPhotosIntro, productionPhotoInput, productionCaption, productionSave, productionMessage, productionGallery);
+        loadProductionPhotosAdmin();
+        const history = Array.isArray(order.status_history) ? order.status_history : [];
       const historyHeading = document.createElement('h4');
       historyHeading.textContent = 'Histórico de estados';
       historyHeading.style.margin = '18px 0 8px';
