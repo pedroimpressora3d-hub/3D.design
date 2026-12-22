@@ -825,9 +825,16 @@ function renderOrders() {
             'Obrigado pela confiança na *3D.Design*!\\n' +
             '_Peças únicas, criadas especialmente para si._';
         };
-        const valid = () => location.value.trim() && date.value && time.value;
+        const missingDeliveryFields = () => {
+          const missing = [];
+          if (!location.value.trim()) missing.push('local');
+          if (!date.value) missing.push('data');
+          if (!time.value) missing.push('hora');
+          return missing;
+        };
+        const valid = () => missingDeliveryFields().length === 0;
         saveSend.addEventListener('click', async () => {
-          if (!valid()) { feedback.textContent = 'Preenche o local, a data e a hora.'; return; }
+          if (!valid()) { feedback.textContent = 'Falta preencher ou corrigir: ' + missingDeliveryFields().join(', ') + '.'; return; }
           saveSend.disabled = true; feedback.textContent = 'A guardar e a enviar email...';
           try {
             await api('/api/admin/orders/' + order.id + '/delivery', { method:'POST', body:JSON.stringify({ location:location.value, date:date.value, time:time.value, message:message.value }) });
