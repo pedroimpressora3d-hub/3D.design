@@ -226,6 +226,7 @@ async function initializeDatabase() {
   await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Em produção', 'Enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS order_production_photos (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, image_data BYTEA NOT NULL, image_mime TEXT NOT NULL, image_name TEXT, caption TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
   await pool.query(`
     INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
@@ -351,6 +352,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
              customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
+             COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders WHERE client_id = $1 AND legacy = FALSE ORDER BY created_at DESC
     `, [req.clientId]);
@@ -544,6 +546,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
              customer_name, customer_phone, customer_email, customer_notes,
              deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
+             COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders
       WHERE legacy = FALSE
@@ -553,6 +556,83 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Não foi possível consultar as encomendas.' });
+  }
+});
+
+// ADMIN: adicionar fotografia de acompanhamento da produção
+app.post('/api/admin/orders/:id/production-photos', requireAdmin, upload.single('productionPhoto'), async (req, res) => {
+  try {
+    const file = req.file;
+    const caption = String(req.body.caption || '').trim().slice(0, 500);
+    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) return res.status(400).json({ error: 'Seleciona uma fotografia JPG, PNG ou WEBP.' });
+    const order = await pool.query('SELECT id FROM orders WHERE id = $1 AND legacy = FALSE', [req.params.id]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    const saved = await pool.query('INSERT INTO order_production_photos (order_id, image_data, image_mime, image_name, caption) VALUES ($1,$2,$3,$4,$5) RETURNING id, caption, created_at', [req.params.id, file.buffer, file.mimetype, file.originalname, caption]);
+    res.json({ success: true, photo: saved.rows[0] });
+  } catch (error) {
+    console.error('Erro ao guardar fotografia de produção:', error);
+    res.status(500).json({ error: 'Não foi possível guardar a fotografia.' });
+  }
+});
+
+// ADMIN: consultar fotografias de produção de uma encomenda
+app.get('/api/admin/orders/:id/production-photos', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT id, caption, image_name, created_at FROM order_production_photos WHERE order_id = $1 ORDER BY created_at DESC', [req.params.id]);
+    res.json({ photos: result.rows });
+  } catch (error) {
+    console.error('Erro ao consultar fotografias:', error);
+    res.status(500).json({ error: 'Não foi possível consultar as fotografias.' });
+  }
+});
+
+// ADMIN: carregar fotografia com autenticação
+app.get('/api/admin/production-photos/:photoId/image', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT image_data, image_mime FROM order_production_photos WHERE id = $1', [req.params.photoId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Fotografia não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].image_mime);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.rows[0].image_data);
+  } catch (error) {
+    console.error('Erro ao carregar fotografia:', error);
+    res.status(500).json({ error: 'Não foi possível carregar a fotografia.' });
+  }
+});
+
+// CLIENTE: consultar fotografias apenas das suas próprias encomendas
+app.get('/api/client/orders/:id/production-photos', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.id, p.caption, p.created_at FROM order_production_photos p
+       JOIN orders o ON o.id = p.order_id
+       WHERE p.order_id = $1 AND o.client_id = $2 AND o.legacy = FALSE
+       ORDER BY p.created_at DESC`,
+      [req.params.id, req.clientId]
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ photos: result.rows });
+  } catch (error) {
+    console.error('Erro ao consultar fotografias do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível consultar as fotografias.' });
+  }
+});
+
+app.get('/api/client/production-photos/:photoId/image', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.image_data, p.image_mime FROM order_production_photos p
+       JOIN orders o ON o.id = p.order_id
+       WHERE p.id = $1 AND o.client_id = $2 AND o.legacy = FALSE`,
+      [req.params.photoId, req.clientId]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Fotografia não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].image_mime);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.rows[0].image_data);
+  } catch (error) {
+    console.error('Erro ao carregar fotografia do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível carregar a fotografia.' });
   }
 });
 
