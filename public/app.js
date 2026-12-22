@@ -250,7 +250,10 @@ async function loadClientOrders() {
       const title = document.createElement("h3");
       title.textContent = order.project_name || "Encomenda";
       card.appendChild(title);
-      if (order.has_reference_image) {
+      if (order.has_reference_image || order.has_model_preview_image) {
+        const images = document.createElement("div");
+        images.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0";
+        if (order.has_reference_image) {
         const reference = document.createElement("img");
         reference.alt = "Fotografia de referência do projeto";
         reference.loading = "lazy";
@@ -258,7 +261,21 @@ async function loadClientOrders() {
         const imageResponse = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/image", { headers: authHeaders(), cache: "no-store" });
         if (imageResponse.ok) reference.src = URL.createObjectURL(await imageResponse.blob());
         else reference.alt = "A fotografia de referência não está disponível.";
-        card.appendChild(reference);
+        const referenceWrap = document.createElement("div");
+        const referenceLabel = document.createElement("p"); referenceLabel.textContent = "Imagem enviada"; referenceLabel.style.cssText = "font-size:12px;color:#aaa;margin:0 0 6px";
+        referenceWrap.append(referenceLabel, reference); images.appendChild(referenceWrap);
+        }
+        if (order.has_model_preview_image) {
+          const modelWrap = document.createElement("div");
+          const modelLabel = document.createElement("p"); modelLabel.textContent = "Pré-visualização do modelo 3D"; modelLabel.style.cssText = "font-size:12px;color:#aaa;margin:0 0 6px";
+          const modelImage = document.createElement("img"); modelImage.alt = "Pré-visualização do modelo 3D preparado pela 3D.Design"; modelImage.loading = "lazy";
+          modelImage.style.cssText = "display:block;width:100%;max-height:320px;object-fit:contain;border-radius:10px;background:#111318";
+          const modelResponse = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/model-preview", { headers: authHeaders(), cache: "no-store" });
+          if (modelResponse.ok) modelImage.src = URL.createObjectURL(await modelResponse.blob());
+          else modelImage.alt = "A pré-visualização do modelo não está disponível.";
+          modelWrap.append(modelLabel, modelImage); images.appendChild(modelWrap);
+        }
+        card.appendChild(images);
       }
       const status = document.createElement("span");
       status.className = "client-order-status";
