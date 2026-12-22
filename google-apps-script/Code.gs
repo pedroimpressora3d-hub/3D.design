@@ -321,7 +321,7 @@ function sendQuoteEmail(data) {
   const customer = data.customer || {};
   const options = data.options || [];
   if (!customer.name || !customer.email || !data.responseUrl) throw new Error("Faltam dados para enviar o orçamento.");
-  if (!Array.isArray(options) || options.length !== 3) throw new Error("O orçamento tem de conter três opções.");
+  if (!Array.isArray(options) || ![1, 3].includes(options.length)) throw new Error("O orçamento tem de conter uma proposta ou três opções.");
 
   let optionsHtml = "";
   let optionsText = "";
