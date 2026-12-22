@@ -351,7 +351,6 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
       SELECT id, project_name, customer_name, customer_phone, customer_email,
              customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
-             (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
