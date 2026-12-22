@@ -5,6 +5,8 @@ import multer from 'multer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -28,7 +30,7 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }
 });
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 async function callApprovalScript(data) {
   if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) throw new Error('O serviço de email não está configurado.');
@@ -1058,13 +1060,13 @@ app.get('/api/task/:id/model/glb', requireClient, async (req, res) => {
 });
 
 
-// CLIENTE: enviar projeto aprovado para o Google Drive
+// CLIENTE: enviar projeto aprovado para o Google Drive através de blocos
 app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'), async (req, res) => {
+  const tempFiles = [];
   try {
     if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) {
       return res.status(503).json({ error: 'O envio para aprovação ainda não está configurado.' });
     }
-
     if (!req.file) {
       return res.status(400).json({ error: 'A imagem original não foi enviada. Seleciona novamente a imagem.' });
     }
@@ -1074,10 +1076,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
        WHERE t.client_id = $1 AND t.task_id = $2`,
       [req.clientId, req.params.id]
     );
-
-    if (!ownership.rowCount) {
-      return res.status(404).json({ error: 'Tarefa não encontrada.' });
-    }
+    if (!ownership.rowCount) return res.status(404).json({ error: 'Tarefa não encontrada.' });
 
     const customer = {
       name: String(req.body.customerName || '').trim(),
@@ -1101,28 +1100,22 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     }).formatToParts(new Date());
     const todayValues = Object.fromEntries(todayParts.map(part => [part.type, part.value]));
     const lisbonToday = `${todayValues.year}-${todayValues.month}-${todayValues.day}`;
-    if (!validDeadline) {
-      return res.status(400).json({ error: 'Indica uma data limite de entrega válida.' });
+    if (!validDeadline) return res.status(400).json({ error: 'Indica uma data limite de entrega válida.' });
+    if (customer.deadline < lisbonToday) return res.status(400).json({ error: 'A data limite de entrega não pode ser anterior à data de hoje.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
+    if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) {
+      return res.status(400).json({ error: 'Indica um número de unidades válido (1 a 10000).' });
     }
-    if (customer.deadline < lisbonToday) {
-      return res.status(400).json({ error: 'A data limite de entrega não pode ser anterior à data de hoje.' });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(req.file.mimetype)) {
+      return res.status(400).json({ error: 'A imagem original deve estar em JPG, PNG ou WEBP.' });
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
-      return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
-    }
-
-    if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) return res.status(400).json({ error: 'Indica um número de unidades válido (1 a 10000).' });
 
     const taskResponse = await fetch(
       `${API}/tasks/${encodeURIComponent(req.params.id)}`,
       { headers: apiHeaders() }
     );
     const task = await taskResponse.json().catch(() => ({}));
-
-    if (!taskResponse.ok) {
-      return res.status(taskResponse.status).json({ error: task.message || 'Não foi possível consultar o modelo.' });
-    }
-
+    if (!taskResponse.ok) return res.status(taskResponse.status).json({ error: task.message || 'Não foi possível consultar o modelo.' });
     if (!['SUCCEEDED', 'SUCCESS'].includes(String(task.status || '').toUpperCase())) {
       return res.status(409).json({ error: 'O modelo ainda não está concluído.' });
     }
@@ -1132,101 +1125,110 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
       return res.status(409).json({ error: 'Os ficheiros STL e GLB ainda não estão disponíveis. Tenta novamente mais tarde.' });
     }
 
-    // Limite conservador para evitar que a conversão Base64/JSON exceda a memória
-    // disponível no serviço Render (512 MB no plano atual).
-    const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
-    const imageBuffer = req.file.buffer;
-    if (imageBuffer.length > MAX_TOTAL_BYTES) {
-      return res.status(413).json({
-        error: 'A imagem é demasiado grande para o envio automático. Reduz o tamanho da imagem e tenta novamente (limite conjunto de 12 MB).'
-      });
-    }
-
-    const downloadFile = async (url, label, remainingBytes) => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
-      const declaredLength = Number(response.headers.get('content-length') || 0);
-      if (declaredLength && declaredLength > remainingBytes) {
-        throw new Error(`Os ficheiros ultrapassam o limite de 12 MB para envio automático. Contacta a 3D.Design.`);
-      }
-      if (!response.body) throw new Error(`Não foi possível ler o ficheiro ${label}.`);
-      const reader = response.body.getReader();
-      const chunks = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        received += value.byteLength;
-        if (received > remainingBytes) {
-          await reader.cancel();
-          throw new Error('Os ficheiros ultrapassam o limite de 12 MB para envio automático. Contacta a 3D.Design.');
-        }
-        chunks.push(Buffer.from(value));
-      }
-      return Buffer.concat(chunks, received);
-    };
-
-    // Transferir sequencialmente e limitar cada leitura para controlar o pico de memória.
-    const stlBuffer = await downloadFile(urls.stl, 'STL', MAX_TOTAL_BYTES - imageBuffer.length);
-    const glbBuffer = await downloadFile(urls.glb, 'GLB', MAX_TOTAL_BYTES - imageBuffer.length - stlBuffer.length);
-    const totalBytes = stlBuffer.length + glbBuffer.length + imageBuffer.length;
-
     const safeName = (name) => String(name || 'imagem')
       .replace(/[\\/:*?"<>|]/g, '_')
       .slice(0, 100);
 
-    const payload = {
-      secret: process.env.GOOGLE_APPS_SCRIPT_SECRET,
-      clientId: String(ownership.rows[0].code_label || req.clientId),
-      customer,
-      quantity: customer.quantity,
-      projectName: safeName(req.body.projectName || 'Modelo 3D'),
-      taskId: req.params.id,
-      createdAt: new Date().toISOString(),
-      files: [
-        {
-          name: 'modelo.stl',
-          mimeType: 'model/stl',
-          base64: stlBuffer.toString('base64')
-        },
-        {
-          name: 'modelo.glb',
-          mimeType: 'model/gltf-binary',
-          base64: glbBuffer.toString('base64')
-        },
-        {
-          name: safeName(req.file.originalname),
-          mimeType: req.file.mimetype,
-          base64: imageBuffer.toString('base64')
+    // Descarrega cada modelo para armazenamento temporário, sem criar uma cópia Base64 gigante em memória.
+    const downloadToTemp = async (url, label) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Não foi possível obter o ficheiro ${label}.`);
+      if (!response.body) throw new Error(`Não foi possível ler o ficheiro ${label}.`);
+      const tempPath = path.join(os.tmpdir(), `3ddesign-${crypto.randomUUID()}.tmp`);
+      const handle = await fs.open(tempPath, 'w');
+      tempFiles.push(tempPath);
+      let size = 0;
+      try {
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const buffer = Buffer.from(value);
+          await handle.write(buffer);
+          size += buffer.length;
         }
-      ]
+      } finally {
+        await handle.close();
+      }
+      if (!size) throw new Error(`O ficheiro ${label} está vazio.`);
+      return { path: tempPath, size };
     };
 
-    const driveResponse = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      redirect: 'follow'
+    const stlFile = await downloadToTemp(urls.stl, 'STL');
+    const glbFile = await downloadToTemp(urls.glb, 'GLB');
+    const imageBuffer = req.file.buffer;
+    const clientId = String(ownership.rows[0].code_label || req.clientId);
+    const projectName = safeName(req.body.projectName || 'Modelo 3D');
+    const files = [
+      { name: 'modelo.stl', mimeType: 'model/stl', size: stlFile.size },
+      { name: 'modelo.glb', mimeType: 'model/gltf-binary', size: glbFile.size },
+      { name: safeName(req.file.originalname), mimeType: req.file.mimetype, size: imageBuffer.length }
+    ];
+
+    // Abre uma sessão de upload no Drive para cada ficheiro.
+    const uploadSession = await callApprovalScript({
+      action: 'start_upload',
+      clientId,
+      files
     });
-
-    const responseText = await driveResponse.text();
-    let result;
-    try {
-      result = JSON.parse(responseText);
-    } catch {
-      console.error('Resposta não JSON no envio da encomenda:', {
-        status: driveResponse.status,
-        contentType: driveResponse.headers.get('content-type'),
-        finalUrl: driveResponse.url,
-        bodyStart: responseText.slice(0, 2000),
-        payloadBytes: Buffer.byteLength(JSON.stringify(payload))
-      });
-      throw new Error('O Apps Script devolveu uma resposta não JSON. Consulta os registos do Render para identificar a causa.');
+    if (!uploadSession.uploadId || !Array.isArray(uploadSession.uploads) || uploadSession.uploads.length !== files.length) {
+      throw new Error('O Google Drive não devolveu as sessões de envio necessárias.');
     }
 
-    if (!driveResponse.ok || !result.success) {
-      throw new Error(result.error || 'Não foi possível guardar o projeto no Google Drive.');
-    }
+    const CHUNK_BYTES = 256 * 1024; // múltiplo de 256 KiB exigido pelo upload resumível do Drive
+    const completedFiles = [];
+
+    const sendFileChunks = async (file, upload, source) => {
+      let handle = null;
+      if (source.path) handle = await fs.open(source.path, 'r');
+      try {
+        for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
+          const length = Math.min(CHUNK_BYTES, file.size - offset);
+          let chunk;
+          if (handle) {
+            chunk = Buffer.allocUnsafe(length);
+            const read = await handle.read(chunk, 0, length, offset);
+            if (read.bytesRead !== length) throw new Error(`Falha ao ler o bloco do ficheiro ${file.name}.`);
+          } else {
+            chunk = source.buffer.subarray(offset, offset + length);
+          }
+          const result = await callApprovalScript({
+            action: 'upload_chunk',
+            uploadId: uploadSession.uploadId,
+            uploadUrl: upload.uploadUrl,
+            start: offset,
+            end: offset + length - 1,
+            total: file.size,
+            base64: chunk.toString('base64')
+          });
+          if (result.complete) {
+            if (!result.fileId) throw new Error(`O Drive não confirmou o ficheiro ${file.name}.`);
+            completedFiles.push({ id: result.fileId, name: file.name, mimeType: file.mimeType, size: file.size });
+          }
+        }
+      } finally {
+        if (handle) await handle.close();
+      }
+    };
+
+    await sendFileChunks(files[0], uploadSession.uploads[0], stlFile);
+    await sendFileChunks(files[1], uploadSession.uploads[1], glbFile);
+    await sendFileChunks(files[2], uploadSession.uploads[2], { buffer: imageBuffer });
+
+    if (completedFiles.length !== files.length) throw new Error('O Google Drive não confirmou todos os ficheiros enviados.');
+
+    const result = await callApprovalScript({
+      action: 'finalize_upload',
+      uploadId: uploadSession.uploadId,
+      folderId: uploadSession.folderId,
+      clientId,
+      customer,
+      quantity: customer.quantity,
+      projectName,
+      taskId: req.params.id,
+      createdAt: new Date().toISOString(),
+      files: completedFiles
+    });
 
     const savedOrder = await pool.query(`
       INSERT INTO orders (
@@ -1250,17 +1252,10 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
         updated_at = NOW()
       RETURNING id, status
     `, [
-      req.clientId,
-      String(ownership.rows[0].code_label || req.clientId),
-      req.params.id,
-      safeName(req.body.projectName || 'Modelo 3D'),
-      customer.name,
-      customer.phone,
-      customer.email,
-      customer.notes,
-      customer.deadline,
-      customer.quantity,
-      result.folderUrl || result.driveUrl || null
+      req.clientId, clientId, req.params.id, projectName,
+      customer.name, customer.phone, customer.email,
+      customer.notes, customer.deadline, customer.quantity,
+      result.folderUrl || null
     ]);
     if (savedOrder.rowCount) {
       await pool.query('DELETE FROM order_status_history WHERE order_id = $1', [savedOrder.rows[0].id]);
@@ -1270,11 +1265,13 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     res.json({
       success: true,
       message: 'Projeto enviado para aprovação com sucesso. Foi enviada uma confirmação ao cliente.',
-      driveUrl: result.folderUrl || result.driveUrl || null
+      driveUrl: result.folderUrl || null
     });
   } catch (error) {
     console.error('Erro no envio para aprovação:', error);
     res.status(500).json({ error: error.message || 'Não foi possível enviar o projeto para aprovação.' });
+  } finally {
+    await Promise.all(tempFiles.map(file => fs.unlink(file).catch(() => {})));
   }
 });
 
