@@ -351,6 +351,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
       SELECT id, project_name, customer_name, customer_phone, customer_email,
              customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
+             (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
@@ -556,6 +557,87 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Não foi possível consultar as encomendas.' });
+  }
+});
+
+// CLIENTE: enviar pedido com fotografia, sem geração automática
+app.post('/api/client/orders', requireClient, upload.single('referenceImage'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) {
+      return res.status(400).json({ error: 'Seleciona uma fotografia JPG, PNG ou WEBP.' });
+    }
+    const customer = {
+      name: String(req.body.customerName || '').trim().slice(0, 120),
+      phone: String(req.body.customerPhone || '').trim().slice(0, 40),
+      email: String(req.body.customerEmail || '').trim().slice(0, 254),
+      projectName: String(req.body.projectName || '').trim().slice(0, 160),
+      notes: String(req.body.notes || '').trim().slice(0, 2000),
+      deadline: String(req.body.deadline || '').trim(),
+      quantity: Number(req.body.quantity || 1)
+    };
+    if (!customer.name || !customer.phone || !customer.email || !customer.projectName || !customer.deadline) {
+      return res.status(400).json({ error: 'Preenche nome, contacto, email, nome do projeto e prazo pretendido.' });
+    }
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customer.email)) {
+      return res.status(400).json({ error: 'Introduz um endereço de email válido.' });
+    }
+    if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) {
+      return res.status(400).json({ error: 'Indica uma quantidade válida entre 1 e 10000.' });
+    }
+    const dateMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(customer.deadline);
+    const date = dateMatch ? new Date(Date.UTC(+dateMatch[1], +dateMatch[2] - 1, +dateMatch[3])) : null;
+    if (!date || date.getUTCFullYear() !== +dateMatch[1] || date.getUTCMonth() !== +dateMatch[2] - 1 || date.getUTCDate() !== +dateMatch[3]) {
+      return res.status(400).json({ error: 'Indica uma data limite válida.' });
+    }
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Lisbon', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date());
+    const today = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const todayISO = `${today.year}-${today.month}-${today.day}`;
+    if (customer.deadline < todayISO) return res.status(400).json({ error: 'O prazo não pode ser anterior à data de hoje.' });
+
+    const client = await pool.query('SELECT code_label FROM clients WHERE id = $1 AND active = TRUE', [req.clientId]);
+    if (!client.rowCount) return res.status(403).json({ error: 'Código desativado.' });
+    const codeLabel = client.rows[0].code_label || String(req.clientId);
+    const taskId = 'manual-' + crypto.randomUUID();
+    const saved = await pool.query(`
+      INSERT INTO orders (
+        client_id, code_label, task_id, project_name, customer_name,
+        customer_phone, customer_email, customer_notes, deadline, quantity,
+        reference_image_data, reference_image_mime, reference_image_name,
+        status, legacy
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'Pendente',FALSE)
+      RETURNING id, status, created_at
+    `, [
+      req.clientId, codeLabel, taskId, customer.projectName, customer.name,
+      customer.phone, customer.email, customer.notes, customer.deadline,
+      customer.quantity, file.buffer, file.mimetype, file.originalname
+    ]);
+    await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [saved.rows[0].id, saved.rows[0].status]);
+    await pool.query(
+      'UPDATE clients SET customer_name = COALESCE(NULLIF($1, \'\'), customer_name), customer_phone = COALESCE(NULLIF($2, \'\'), customer_phone), customer_email = COALESCE(NULLIF($3, \'\'), customer_email) WHERE id = $4',
+      [customer.name, customer.phone, customer.email, req.clientId]
+    ).catch(() => {});
+    res.status(201).json({ success: true, orderId: saved.rows[0].id, message: 'Pedido enviado à 3D.Design com sucesso.' });
+  } catch (error) {
+    console.error('Erro ao receber pedido do cliente:', error);
+    res.status(500).json({ error: 'Não foi possível enviar o pedido. Tenta novamente.' });
+  }
+});
+
+// ADMIN: consultar fotografia original enviada pelo cliente
+app.get('/api/admin/orders/:id/image', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT reference_image_data, reference_image_mime FROM orders WHERE id = $1 AND legacy = FALSE',
+      [req.params.id]
+    );
+    if (!result.rowCount || !result.rows[0].reference_image_data) return res.status(404).json({ error: 'Fotografia não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].reference_image_mime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(result.rows[0].reference_image_data);
+  } catch (error) {
+    console.error('Erro ao carregar fotografia original:', error);
+    res.status(500).json({ error: 'Não foi possível carregar a fotografia.' });
   }
 });
 
