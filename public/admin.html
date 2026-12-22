@@ -738,14 +738,16 @@ function renderOrders() {
           'Orçamento aceite': 'Obrigado por aceitar o orçamento! Vamos avançar com os próximos passos do seu projeto.',
           'Orçamento recusado': 'Obrigado pela sua resposta ao orçamento. Se pretender esclarecer alguma questão ou ajustar a proposta, estamos disponíveis.',
           'Em produção': 'Temos uma novidade: a sua peça já se encontra em produção. Obrigado pela confiança na 3D.Design!',
-          'Enviado': 'A sua encomenda foi enviada. Obrigado por escolher a 3D.Design!',
+          'Enviado': 'Temos uma ótima notícia! 😊\n\nA sua encomenda já foi enviada e está a caminho! 📦🚚\n\nEsperamos que goste do resultado e que a sua peça chegue até si em segurança. Se precisar de alguma informação, estamos sempre disponíveis.',
           'Concluído': 'A sua encomenda está concluída! Vamos entrar em contacto para combinar os detalhes da entrega.'
         };
         const textarea = document.createElement('textarea');
         textarea.value = 'Olá, ' + ((order.customer_name || '').trim() || 'cliente') + '! 😊\\n\\n' +
-          'Relativamente ao projeto *' + (order.project_name || 'a sua encomenda') + '*: ' +
-          (templates[order.status] || 'Temos uma atualização sobre a sua encomenda.') +
-          '\\n\\nObrigado pela confiança na *3D.Design*!\\n_Peças únicas, criadas especialmente para si._';
+          (order.status === 'Enviado'
+            ? templates[order.status]
+            : 'Relativamente ao projeto *' + (order.project_name || 'a sua encomenda') + '*:\\n\\n' +
+              (templates[order.status] || 'Temos uma atualização sobre a sua encomenda.')) +
+          '\\n\\nObrigado pela confiança na *3D.Design*! ❤️\\n✨ _Peças únicas, criadas especialmente para si._';
         textarea.rows = 7;
         textarea.style.width = '100%';
         textarea.style.margin = '8px 0';
