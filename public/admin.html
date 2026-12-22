@@ -556,6 +556,22 @@ function renderOrders() {
       const heading = document.createElement('strong');
       heading.textContent = order.legacy ? 'Registo antigo — dados por completar' : 'Dados completos do pedido';
       detailCell.appendChild(heading);
+      if (order.has_reference_image) {
+        const originalHeading = document.createElement('h4');
+        originalHeading.textContent = 'Fotografia enviada pelo cliente';
+        originalHeading.style.margin = '18px 0 8px';
+        const originalImage = document.createElement('img');
+        originalImage.alt = 'Fotografia original enviada pelo cliente';
+        originalImage.loading = 'lazy';
+        originalImage.style.cssText = 'display:block;max-width:100%;max-height:420px;object-fit:contain;border-radius:10px;background:#101114';
+        const originalResponse = await fetch('/api/admin/orders/' + order.id + '/image', {
+          headers: { 'X-Admin-Secret': adminSecret },
+          cache: 'no-store'
+        });
+        if (originalResponse.ok) originalImage.src = URL.createObjectURL(await originalResponse.blob());
+        else originalImage.alt = 'Não foi possível carregar a fotografia original.';
+        detailCell.append(originalHeading, originalImage);
+      }
       if (!order.legacy) {
         const previewHeading = document.createElement('h4');
         previewHeading.textContent = 'Pré-visualização do modelo 3D';
