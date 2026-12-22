@@ -379,6 +379,29 @@ app.get('/api/client/orders/:id/model-preview', requireClient, async (req, res) 
   } catch (error) { console.error('Erro ao carregar pré-visualização do modelo:', error); res.status(500).json({ error: 'Não foi possível carregar a pré-visualização.' }); }
 });
 
+// ADMIN: adicionar ou substituir a pré-visualização numa encomenda já criada
+app.post('/api/admin/orders/:id/model-preview', requireAdmin, upload.single('modelPreviewImage'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) {
+      return res.status(400).json({ error: 'Seleciona uma imagem JPG, PNG ou WEBP.' });
+    }
+    const result = await pool.query(
+      `UPDATE orders
+       SET model_preview_image_data = $1, model_preview_image_mime = $2,
+           model_preview_image_name = $3, updated_at = NOW()
+       WHERE id = $4 AND legacy = FALSE
+       RETURNING id`,
+      [file.buffer, file.mimetype, file.originalname, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    res.json({ success: true, message: 'Pré-visualização guardada. O cliente já a pode consultar.' });
+  } catch (error) {
+    console.error('Erro ao guardar pré-visualização do modelo:', error);
+    res.status(500).json({ error: 'Não foi possível guardar a pré-visualização.' });
+  }
+});
+
 // ADMIN: criar encomenda manual com fotografia original e pré-visualização do modelo preparado pela 3D.Design
 app.post('/api/admin/manual-orders', requireAdmin, upload.fields([{ name: 'referenceImage', maxCount: 1 }, { name: 'modelPreviewImage', maxCount: 1 }]), async (req, res) => {
   const db = await pool.connect();
@@ -518,6 +541,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
              deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at,
+             (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders
       WHERE legacy = FALSE
