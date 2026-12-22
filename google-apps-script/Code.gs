@@ -402,3 +402,8 @@ function jsonResponse(data) {
   return ContentService.createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
 }
+function testarPermissoes() {
+  const resposta = UrlFetchApp.fetch("https://www.google.com");
+  Logger.log("HTTP: " + resposta.getResponseCode());
+  Logger.log("Autorização externa OK");
+}
