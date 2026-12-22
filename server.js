@@ -1013,6 +1013,7 @@ app.post('/api/admin/codes/:id/add-attempts', requireAdmin, async (req, res) => 
 });
 // CLIENTE: iniciar geração e reservar utilização
 app.post('/api/generate', requireClient, upload.single('image'), async (req, res) => {
+  return res.status(403).json({ error: 'A geração automática está desativada. Envia a tua fotografia como pedido à 3D.Design.' });
   const db = await pool.connect();
   let reserved = false;
 
