@@ -844,7 +844,7 @@ function renderOrders() {
           finally { saveSend.disabled = false; }
         });
         whatsapp.addEventListener('click', () => {
-          if (!valid()) { feedback.textContent = 'Preenche o local, a data e a hora.'; return; }
+          if (!valid()) { feedback.textContent = 'Falta preencher ou corrigir: ' + missingDeliveryFields().join(', ') + '.'; return; }
           const digits = String(order.customer_phone || '').replace(/[^0-9]/g, '');
           if (!digits) { feedback.textContent = 'O número de telefone não é válido.'; return; }
           window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(buildMessage()), '_blank', 'noopener,noreferrer');
