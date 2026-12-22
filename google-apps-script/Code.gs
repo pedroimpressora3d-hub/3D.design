@@ -321,7 +321,7 @@ function sendQuoteEmail(data) {
   const customer = data.customer || {};
   const options = data.options || [];
   if (!customer.name || !customer.email || !data.responseUrl) throw new Error("Faltam dados para enviar o orçamento.");
-  if (!Array.isArray(options) || options.length !== 3) throw new Error("O orçamento tem de conter três opções.");
+  if (!Array.isArray(options) || ![1, 3].includes(options.length)) throw new Error("O orçamento tem de conter uma proposta ou três opções.");
 
   let optionsHtml = "";
   let optionsText = "";
@@ -338,12 +338,12 @@ function sendQuoteEmail(data) {
 
   const htmlBody = '<div style="font-family:Arial,sans-serif;max-width:650px;margin:auto;color:#222;">' +
     '<h1>3D.Design</h1><p>Olá ' + escapeHtml(customer.name) + ',</p>' +
-    '<p>Preparámos três propostas para o projeto <b>' + escapeHtml(data.projectName || "Projeto 3D") + '</b>.</p>' +
-    optionsHtml + '<p>Para escolher uma proposta ou recusar todas, utiliza o botão:</p>' +
+    '<p>Preparámos ' + (options.length === 1 ? 'o orçamento para o projeto <b>' : 'três propostas para o projeto <b>') + escapeHtml(data.projectName || "Projeto 3D") + '</b>.</p>' +
+    optionsHtml + '<p>' + (options.length === 1 ? 'Para aceitar ou recusar o orçamento, utiliza o botão:' : 'Para escolher uma proposta ou recusar todas, utiliza o botão:') + '</p>' +
     '<p style="text-align:center;margin:30px;"><a href="' + escapeHtml(data.responseUrl) + '" ' +
     'style="background:#111;color:#fff;padding:15px 25px;text-decoration:none;border-radius:7px;">' +
     'Consultar e responder ao orçamento</a></p><p>Obrigado pela confiança!<br><b>3D.Design</b></p></div>';
-  const textBody = "Olá " + customer.name + ",\n\nPreparámos três propostas para o projeto " +
+  const textBody = "Olá " + customer.name + ",\n\nPreparámos " + (options.length === 1 ? "o orçamento para o projeto " : "três propostas para o projeto ") +
     (data.projectName || "Projeto 3D") + ".\n\n" + optionsText + "Consulta e responde aqui:\n" + data.responseUrl + "\n\n3D.Design";
   MailApp.sendEmail({ to: customer.email, subject: "Propostas de orçamento - 3D.Design", body: textBody, htmlBody: htmlBody });
   return jsonResponse({ success: true, message: "Orçamento enviado ao cliente." });
