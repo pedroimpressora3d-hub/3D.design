@@ -572,7 +572,7 @@ app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
     if (order.quote_decision) return res.status(409).json({ error: 'Este orçamento já teve uma resposta. Não pode ser reenviado.' });
 
     const options = Array.isArray(req.body.options) ? req.body.options : [];
-    if (options.length !== 3) return res.status(400).json({ error: 'Preenche as três opções de orçamento.' });
+    if (![1, 3].includes(options.length)) return res.status(400).json({ error: 'Envia um orçamento ou três opções.' });
     const cleanOptions = options.map((o, i) => ({
       title: String(o.title || '').trim().slice(0, 80),
       description: String(o.description || '').trim().slice(0, 500),
