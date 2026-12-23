@@ -21,6 +21,20 @@ const upload = multer({
 const API = 'https://api.meshy.ai/openapi/v2';
 const MAX_USES = 2;
 
+function verifiedImageMime(file) {
+  if (!file?.buffer || !Buffer.isBuffer(file.buffer)) return null;
+  const b = file.buffer;
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png';
+  if (b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+function isAllowedImage(file) {
+  const detected = verifiedImageMime(file);
+  return Boolean(detected && detected === file.mimetype);
+}
+
 // Limita tentativas repetidas de códigos de acesso por origem.
 const accessAttempts = new Map();
 const ACCESS_WINDOW_MS = 15 * 60 * 1000;
@@ -424,7 +438,7 @@ app.get('/api/client/orders/:id/model-preview', requireClient, async (req, res) 
 app.post('/api/admin/orders/:id/model-preview', requireAdmin, upload.single('modelPreviewImage'), async (req, res) => {
   try {
     const file = req.file;
-    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) {
+    if (!isAllowedImage(file)) {
       return res.status(400).json({ error: 'Seleciona uma imagem JPG, PNG ou WEBP.' });
     }
     const result = await pool.query(
@@ -457,8 +471,8 @@ app.post('/api/admin/manual-orders', requireAdmin, upload.fields([{ name: 'refer
     const referenceFile = req.files?.referenceImage?.[0];
     const modelPreviewFile = req.files?.modelPreviewImage?.[0];
     const allowedImageTypes = ['image/jpeg','image/png','image/webp'];
-    if (!referenceFile || !allowedImageTypes.includes(referenceFile.mimetype)) return res.status(400).json({ error: 'Seleciona a fotografia original em JPG, PNG ou WEBP.' });
-    if (modelPreviewFile && !allowedImageTypes.includes(modelPreviewFile.mimetype)) return res.status(400).json({ error: 'A pré-visualização do modelo deve estar em JPG, PNG ou WEBP.' });
+    if (!isAllowedImage(referenceFile)) return res.status(400).json({ error: 'A fotografia original não é uma imagem JPG, PNG ou WEBP válida.' });
+    if (modelPreviewFile && !isAllowedImage(modelPreviewFile)) return res.status(400).json({ error: 'A pré-visualização não é uma imagem JPG, PNG ou WEBP válida.' });
     if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
     if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return res.status(400).json({ error: 'Data limite inválida.' });
@@ -600,7 +614,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
 app.post('/api/client/orders', requireClient, upload.single('referenceImage'), async (req, res) => {
   try {
     const file = req.file;
-    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) {
+    if (!isAllowedImage(file)) {
       return res.status(400).json({ error: 'Seleciona uma fotografia JPG, PNG ou WEBP.' });
     }
     const customer = {
@@ -678,7 +692,7 @@ app.post('/api/admin/orders/:id/production-photos', requireAdmin, upload.single(
   try {
     const file = req.file;
     const caption = String(req.body.caption || '').trim().slice(0, 500);
-    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.mimetype)) return res.status(400).json({ error: 'Seleciona uma fotografia JPG, PNG ou WEBP.' });
+    if (!isAllowedImage(file)) return res.status(400).json({ error: 'O ficheiro não é uma fotografia JPG, PNG ou WEBP válida.' });
     const order = await pool.query('SELECT id FROM orders WHERE id = $1 AND legacy = FALSE', [req.params.id]);
     if (!order.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
     const saved = await pool.query('INSERT INTO order_production_photos (order_id, image_data, image_mime, image_name, caption) VALUES ($1,$2,$3,$4,$5) RETURNING id, caption, created_at', [req.params.id, file.buffer, file.mimetype, file.originalname, caption]);
@@ -1291,7 +1305,7 @@ app.post('/api/task/:id/submit-approval', requireClient, upload.single('image'),
     if (!Number.isInteger(customer.quantity) || customer.quantity < 1 || customer.quantity > 10000) {
       return res.status(400).json({ error: 'Indica um número de unidades válido (1 a 10000).' });
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(req.file.mimetype)) {
+    if (!isAllowedImage(req.file)) {
       return res.status(400).json({ error: 'A imagem original deve estar em JPG, PNG ou WEBP.' });
     }
 
