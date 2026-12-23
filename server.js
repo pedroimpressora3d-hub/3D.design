@@ -271,6 +271,7 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_selected_option INTEGER`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decided_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_rejection_reason TEXT`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
   await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Em produção', 'Enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
@@ -398,7 +399,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, project_name, customer_name, customer_phone, customer_email,
-             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option,
+             customer_notes, deadline, status, quantity, quote_options, quote_decision, quote_selected_option, quote_rejection_reason,
              delivery_location, delivery_date, delivery_time, delivery_message, delivery_updated_at,
              created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
@@ -595,7 +596,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
     const result = await pool.query(`
       SELECT id, client_id, code_label, task_id, project_name,
              customer_name, customer_phone, customer_email, customer_notes,
-             deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at,
+             deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at, quote_rejection_reason,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
@@ -841,6 +842,8 @@ app.post('/api/quote/:token/respond', async (req, res) => {
     if (!(choice === 'reject' || (Number.isInteger(choice) && choice >= 0 && choice <= 2))) {
       return res.status(400).json({ error: 'Escolha inválida.' });
     }
+    const rejectionReason = choice === 'reject' ? String(req.body.reason || '').trim().slice(0, 1500) : null;
+    if (choice === 'reject' && rejectionReason.length < 5) return res.status(400).json({ error: 'Explica brevemente o motivo da recusa (mínimo 5 caracteres).' });
     const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
     const db = await pool.connect();
     try {
@@ -853,16 +856,16 @@ app.post('/api/quote/:token/respond', async (req, res) => {
       }
       const accepted = choice !== 'reject';
       await db.query(
-        `UPDATE orders SET quote_decision = $1, quote_selected_option = $2,
-         status = $3, quote_decided_at = NOW(), updated_at = NOW() WHERE id = $4`,
-        [accepted ? 'accepted' : 'rejected', accepted ? choice : null, accepted ? 'Orçamento aceite' : 'Orçamento recusado', found.rows[0].id]
+        `UPDATE orders SET quote_decision = $1, quote_selected_option = $2, quote_rejection_reason = $3,
+         status = $4, quote_decided_at = NOW(), updated_at = NOW() WHERE id = $5`,
+        [accepted ? 'accepted' : 'rejected', accepted ? choice : null, rejectionReason, accepted ? 'Orçamento aceite' : 'Orçamento recusado', found.rows[0].id]
       );
       const orderRow = found.rows[0];
       const nextStatus = accepted ? 'Orçamento aceite' : 'Orçamento recusado';
       await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [orderRow.id, nextStatus]);
       const details = await db.query('SELECT customer_name, customer_email, project_name, quantity FROM orders WHERE id = $1', [orderRow.id]);
       await db.query('COMMIT');
-      try { await callApprovalScript({ action: 'send_status', customer: { name: details.rows[0].customer_name, email: details.rows[0].customer_email }, projectName: details.rows[0].project_name, quantity: details.rows[0].quantity, status: accepted ? 'Orçamento aceite' : 'Orçamento recusado', selectedOption: accepted ? orderRow.quote_options[choice] : null, notifyAdmin: accepted }); }
+      try { await callApprovalScript({ action: 'send_status', customer: { name: details.rows[0].customer_name, email: details.rows[0].customer_email }, projectName: details.rows[0].project_name, quantity: details.rows[0].quantity, status: accepted ? 'Orçamento aceite' : 'Orçamento recusado', selectedOption: accepted ? orderRow.quote_options[choice] : null, notifyAdmin: true, rejectionReason }); }
       catch (mailError) { console.error('Decisão registada, mas email de notificação falhou:', mailError); }
       res.json({ success: true, message: accepted ? 'Proposta aceite com sucesso.' : 'Recusa registada com sucesso.' });
     } catch (error) { await db.query('ROLLBACK').catch(() => {}); throw error; }
