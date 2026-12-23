@@ -28,6 +28,7 @@ async function load(){
   const q=d.quote;root.innerHTML='';
   root.appendChild(el('h2','Olá '+(q.customer_name||'')+'!'));
   root.appendChild(el('p','Apresentamos '+((q.quote_options||[]).length===1?'o orçamento para o projeto: ':'as propostas para o projeto: ')+(q.project_name||'Modelo 3D')+'.'));
+  if(q.quote_message) { const note=el('div',undefined,'option'); note.appendChild(el('h3','Mensagem da 3D.Design')); note.appendChild(el('p',q.quote_message)); root.appendChild(note); }
   if(q.quote_decision){
    const chosen=q.quote_decision==='accepted'?'Orçamento aceite':'Orçamento recusado';
    root.appendChild(el('h3',chosen));
