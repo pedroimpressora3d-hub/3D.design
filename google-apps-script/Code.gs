@@ -346,7 +346,7 @@ function sendQuoteEmail(data) {
     'style="background:#111;color:#fff;padding:15px 25px;text-decoration:none;border-radius:7px;">' +
     'Consultar e responder ao orçamento</a></p><p>Obrigado pela confiança!<br><b>3D.Design</b></p></div>';
   const textBody = "Olá " + customer.name + ",\n\nPreparámos " + (options.length === 1 ? "o orçamento para o projeto " : "três propostas para o projeto ") +
-    (data.projectName || "Projeto 3D") + ".\n\n" + optionsText + "Consulta e responde aqui:\n" + data.responseUrl + "\n\n3D.Design";
+    (data.projectName || "Projeto 3D") + ".\n\n" + optionsText + (message ? "Mensagem da 3D.Design:\n" + message + "\n\n" : "") + "Consulta e responde aqui:\n" + data.responseUrl + "\n\n3D.Design";
   MailApp.sendEmail({ to: customer.email, subject: "Propostas de orçamento - 3D.Design", body: textBody, htmlBody: htmlBody });
   return jsonResponse({ success: true, message: "Orçamento enviado ao cliente." });
 }
