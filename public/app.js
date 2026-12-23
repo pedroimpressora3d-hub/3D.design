@@ -313,6 +313,51 @@ async function loadClientOrders() {
       status.className = "client-order-status";
       status.textContent = order.status || "Pendente";
       card.appendChild(status);
+
+      // Indicador visual do progresso atual da encomenda.
+      const progressSteps = [
+        { key: "pedido", label: "Pedido recebido" },
+        { key: "analise", label: "Em análise" },
+        { key: "orcamento", label: "Orçamento" },
+        { key: "aceite", label: "Aceite" },
+        { key: "producao", label: "Em produção" },
+        { key: "enviado", label: "Enviado" },
+        { key: "concluido", label: "Concluído" }
+      ];
+      const progressIndexByStatus = {
+        "Pendente": 0, "Dados por completar": 0, "Em análise": 1,
+        "Orçamento enviado": 2, "Novo orçamento enviado": 2,
+        "Orçamento aceite": 3, "Em produção": 4, "Enviado": 5, "Concluído": 6
+      };
+      const progressIndex = progressIndexByStatus[order.status] ?? 0;
+      const progress = document.createElement("section");
+      progress.style.cssText = "margin:16px 0;padding:14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.1);border-radius:12px";
+      const progressTitle = document.createElement("strong");
+      progressTitle.textContent = "Progresso da encomenda";
+      progressTitle.style.cssText = "display:block;margin-bottom:12px;font-size:14px";
+      progress.appendChild(progressTitle);
+      const progressTrack = document.createElement("div");
+      progressTrack.style.cssText = "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-items:start";
+      progressSteps.forEach((step, index) => {
+        const stepWrap = document.createElement("div");
+        stepWrap.style.cssText = "min-width:0;text-align:center";
+        const marker = document.createElement("div");
+        marker.textContent = index < progressIndex ? "✓" : String(index + 1);
+        marker.style.cssText = "width:24px;height:24px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:" + (index <= progressIndex ? "#79c99e" : "rgba(255,255,255,.12)") + ";color:" + (index <= progressIndex ? "#101114" : "#aaa");
+        const label = document.createElement("small");
+        label.textContent = step.label;
+        label.style.cssText = "display:block;font-size:10px;line-height:1.25;color:" + (index <= progressIndex ? "#e8fff0" : "#888") + ";overflow-wrap:anywhere";
+        stepWrap.append(marker, label);
+        progressTrack.appendChild(stepWrap);
+      });
+      progress.appendChild(progressTrack);
+      if (order.status === "Orçamento recusado") {
+        const rejected = document.createElement("p");
+        rejected.textContent = "O orçamento foi recusado. Contacta a 3D.Design se quiseres esclarecer alguma questão.";
+        rejected.style.cssText = "margin:10px 0 0;color:#f0b2a8;font-size:12px";
+        progress.appendChild(rejected);
+      }
+      card.appendChild(progress);
       if (order.quote_decision === "accepted" && Array.isArray(order.quote_options) && order.quote_options[order.quote_selected_option]) {
         const chosen = order.quote_options[order.quote_selected_option];
         const chosenLine = document.createElement("p"); chosenLine.style.color = "#a7e8b0"; chosenLine.style.fontWeight = "700";
