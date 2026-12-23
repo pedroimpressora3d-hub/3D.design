@@ -55,6 +55,18 @@ const pool = new Pool({
 app.use(express.json({ limit: '2mb' }));
 app.set('trust proxy', 1);
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+  }
+  next();
+});
+
 async function callApprovalScript(data) {
   if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) throw new Error('O serviço de email não está configurado.');
   const response = await fetch(process.env.GOOGLE_APPS_SCRIPT_URL, {
