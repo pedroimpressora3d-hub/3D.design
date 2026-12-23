@@ -336,10 +336,12 @@ function sendQuoteEmail(data) {
     optionsText += (index + 1) + ". " + option.title + "\n" + (option.description || "") + "\n" + price.toFixed(2) + " €\n\n";
   });
 
+  const message = String(data.message || '').trim();
+  const messageHtml = message ? '<div style="background:#f4f4f4;padding:14px;border-radius:8px;margin:18px 0;"><b>Mensagem da 3D.Design</b><p>' + escapeHtml(message).replace(/\\n/g, '<br>') + '</p></div>' : '';
   const htmlBody = '<div style="font-family:Arial,sans-serif;max-width:650px;margin:auto;color:#222;">' +
     '<h1>3D.Design</h1><p>Olá ' + escapeHtml(customer.name) + ',</p>' +
     '<p>Preparámos ' + (options.length === 1 ? 'o orçamento para o projeto <b>' : 'três propostas para o projeto <b>') + escapeHtml(data.projectName || "Projeto 3D") + '</b>.</p>' +
-    optionsHtml + '<p>' + (options.length === 1 ? 'Para aceitar ou recusar o orçamento, utiliza o botão:' : 'Para escolher uma proposta ou recusar todas, utiliza o botão:') + '</p>' +
+    optionsHtml + messageHtml + '<p>' + (options.length === 1 ? 'Para aceitar ou recusar o orçamento, utiliza o botão:' : 'Para escolher uma proposta ou recusar todas, utiliza o botão:') + '</p>' +
     '<p style="text-align:center;margin:30px;"><a href="' + escapeHtml(data.responseUrl) + '" ' +
     'style="background:#111;color:#fff;padding:15px 25px;text-decoration:none;border-radius:7px;">' +
     'Consultar e responder ao orçamento</a></p><p>Obrigado pela confiança!<br><b>3D.Design</b></p></div>';
