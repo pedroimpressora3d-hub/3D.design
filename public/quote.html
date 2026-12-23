@@ -46,11 +46,22 @@ async function load(){
   root.appendChild(el('div','','message')).id='message';
  }catch(e){root.textContent=e.message;}
 }
-async function respond(choice,button){
- if(!confirm(choice==='reject'?'Queres mesmo recusar todas as propostas?':'Confirmas que pretendes aceitar esta proposta?'))return;
+function showRejectionForm(button){
+ const old=document.getElementById('rejection-form');if(old){old.remove();return;}
+ const form=el('div',undefined,'option');form.id='rejection-form';
+ form.appendChild(el('h3','Antes de confirmar, conta-nos o motivo da recusa'));
+ form.appendChild(el('p','A tua resposta ajuda-nos a perceber se podemos ajustar a proposta.'));
+ const input=el('textarea');input.placeholder='Ex.: o preço ultrapassa o meu orçamento, já não preciso da peça, ou pretendo alterar o projeto...';input.maxLength=1500;input.rows=5;input.style.cssText='width:100%;box-sizing:border-box;padding:12px;border-radius:7px;margin:8px 0;background:#17191f;color:white;border:1px solid #555';form.appendChild(input);
+ const confirmButton=el('button','Confirmar recusa','reject');confirmButton.addEventListener('click',()=>respond('reject',confirmButton,input.value));
+ const cancel=el('button','Voltar');cancel.style.marginLeft='8px';cancel.addEventListener('click',()=>form.remove());form.append(confirmButton,cancel);
+ root.insertBefore(form,button.nextSibling);input.focus();
+}
+async function respond(choice,button,reason=''){
+ if(choice!=='reject'&&!confirm('Confirmas que pretendes aceitar esta proposta?'))return;
+ if(choice==='reject'&&reason.trim().length<5){alert('Explica brevemente o motivo da recusa (mínimo 5 caracteres).');return;}
  button.disabled=true;const m=document.getElementById('message');if(m)m.textContent='A registar resposta...';
  try{
-  const r=await fetch('/api/quote/'+encodeURIComponent(token)+'/respond',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({choice})});
+  const r=await fetch('/api/quote/'+encodeURIComponent(token)+'/respond',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({choice,reason})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||'Não foi possível registar a resposta.');
   await load();
  }catch(e){if(m)m.textContent=e.message;button.disabled=false;}
