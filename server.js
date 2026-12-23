@@ -21,6 +21,28 @@ const upload = multer({
 const API = 'https://api.meshy.ai/openapi/v2';
 const MAX_USES = 2;
 
+// Limita tentativas repetidas de códigos de acesso por origem.
+const accessAttempts = new Map();
+const ACCESS_WINDOW_MS = 15 * 60 * 1000;
+const ACCESS_MAX_ATTEMPTS = 10;
+
+function limitAccessAttempts(req, res, next) {
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  let record = accessAttempts.get(key);
+  if (!record || now - record.startedAt >= ACCESS_WINDOW_MS) {
+    record = { startedAt: now, count: 0 };
+  }
+  if (record.count >= ACCESS_MAX_ATTEMPTS) {
+    const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - record.startedAt)) / 1000));
+    res.setHeader("Retry-After", String(retryAfter));
+    return res.status(429).json({ error: "Demasiadas tentativas. Aguarda alguns minutos e tenta novamente." });
+  }
+  record.count += 1;
+  accessAttempts.set(key, record);
+  next();
+}
+
 if (!process.env.DATABASE_URL || !process.env.MESHY_API_KEY || !process.env.ADMIN_SECRET) {
   throw new Error('Configuração incompleta no Render.');
 }
@@ -31,6 +53,7 @@ const pool = new Pool({
 });
 
 app.use(express.json({ limit: '2mb' }));
+app.set('trust proxy', 1);
 
 async function callApprovalScript(data) {
   if (!process.env.GOOGLE_APPS_SCRIPT_URL || !process.env.GOOGLE_APPS_SCRIPT_SECRET) throw new Error('O serviço de email não está configurado.');
@@ -249,7 +272,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 // CLIENTE: validar código e criar sessão
-app.post('/api/access/check', async (req, res) => {
+app.post('/api/access/check', limitAccessAttempts, async (req, res) => {
   try {
     const code = String(req.body.code || '').trim();
 
