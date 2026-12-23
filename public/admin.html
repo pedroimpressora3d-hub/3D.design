@@ -699,6 +699,7 @@ function renderOrders() {
         'Prazo de entrega: ' + deadline,
         'Resposta ao orçamento: ' + (order.quote_decision === 'accepted' ? 'Aceite' : order.quote_decision === 'rejected' ? 'Recusado' : 'Sem resposta')
       ];
+      if (order.quote_decision === 'rejected') lines.push('Motivo da recusa: ' + (order.quote_rejection_reason || 'Não indicado pelo cliente'));
       if (order.quote_decision === 'accepted' && Array.isArray(order.quote_options) && order.quote_options[order.quote_selected_option]) {
         const selected = order.quote_options[order.quote_selected_option];
         lines.push('Opção aceite: ' + selected.title + ' — ' + Number(selected.price).toFixed(2) + ' €');
