@@ -272,6 +272,7 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_selected_option INTEGER`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decided_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_rejection_reason TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_message TEXT`);
   await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
   await pool.query(`UPDATE orders SET status = 'Orçamento enviado' WHERE status = 'Aprovado'`);
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Em produção', 'Enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
@@ -778,7 +779,8 @@ app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
     if (!orderResult.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
     const order = orderResult.rows[0];
     if (!order.customer_email) return res.status(400).json({ error: 'A encomenda não tem email de cliente.' });
-    if (order.quote_decision) return res.status(409).json({ error: 'Este orçamento já teve uma resposta. Não pode ser reenviado.' });
+    const isRevision = Boolean(order.quote_decision);
+    const quoteMessage = String(req.body.message || '').trim().slice(0, 1500);
 
     const options = Array.isArray(req.body.options) ? req.body.options : [];
     if (![1, 3].includes(options.length)) return res.status(400).json({ error: 'Envia um orçamento ou três opções.' });
@@ -801,17 +803,20 @@ app.post('/api/admin/orders/:id/quote', requireAdmin, async (req, res) => {
       customer: { name: order.customer_name, email: order.customer_email },
       projectName: order.project_name,
       options: cleanOptions,
+      message: quoteMessage,
       responseUrl
     });
 
     await pool.query(
       `UPDATE orders SET quote_options = $1::jsonb, quote_token_hash = $2,
        quote_decision = NULL, quote_selected_option = NULL, quote_decided_at = NULL,
-       status = 'Orçamento enviado', updated_at = NOW() WHERE id = $3`,
-      [JSON.stringify(cleanOptions), tokenHash, req.params.id]
+       quote_rejection_reason = NULL, quote_message = $3,
+       status = $4, updated_at = NOW() WHERE id = $5`,
+      [JSON.stringify(cleanOptions), tokenHash, quoteMessage, isRevision ? 'Novo orçamento enviado' : 'Orçamento enviado', req.params.id]
     );
-    await pool.query(`INSERT INTO order_status_history (order_id, status) VALUES ($1, 'Orçamento enviado')`, [req.params.id]);
-    res.json({ success: true, message: 'Orçamento enviado ao cliente.' });
+    const nextStatus = isRevision ? 'Novo orçamento enviado' : 'Orçamento enviado';
+    await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [req.params.id, nextStatus]);
+    res.json({ success: true, message: isRevision ? 'Novo orçamento enviado ao cliente.' : 'Orçamento enviado ao cliente.' });
   } catch (error) {
     console.error('Erro ao enviar orçamento:', error);
     res.status(500).json({ error: error.message || 'Não foi possível enviar o orçamento.' });
@@ -823,7 +828,7 @@ app.get('/api/quote/:token', async (req, res) => {
   try {
     const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
     const result = await pool.query(
-      `SELECT project_name, customer_name, quote_options, quote_decision, quote_selected_option
+      `SELECT project_name, customer_name, quote_options, quote_decision, quote_selected_option, quote_message
        FROM orders WHERE quote_token_hash = $1`,
       [hash]
     );
