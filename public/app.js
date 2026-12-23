@@ -248,6 +248,14 @@ async function loadClientOrders() {
       const title = document.createElement("h3");
       title.textContent = order.project_name || "Encomenda";
       card.appendChild(title);
+      const photoFolder = document.createElement("details");
+      photoFolder.style.cssText = "margin:12px 0;border:1px solid rgba(255,255,255,.12);border-radius:12px;overflow:hidden";
+      const folderTitle = document.createElement("summary");
+      folderTitle.textContent = "📁 Fotografias do projeto";
+      folderTitle.style.cssText = "cursor:pointer;padding:14px 16px;font-weight:600";
+      photoFolder.appendChild(folderTitle);
+      const photoContent = document.createElement("div");
+      photoContent.style.cssText = "padding:0 12px 12px";
       if (order.has_reference_image || order.has_model_preview_image) {
         const images = document.createElement("div");
         images.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0";
@@ -273,7 +281,7 @@ async function loadClientOrders() {
           else modelImage.alt = "A pré-visualização do modelo não está disponível.";
           modelWrap.append(modelLabel, modelImage); images.appendChild(modelWrap);
         }
-        card.appendChild(images);
+        photoContent.appendChild(images);
       }
       const productionPhotos = Array.isArray(order.production_photos) ? order.production_photos : [];
       if (productionPhotos.length) {
@@ -307,8 +315,10 @@ async function loadClientOrders() {
           productionGrid.appendChild(item);
         }
         productionSection.appendChild(productionGrid);
-        card.appendChild(productionSection);
+        photoContent.appendChild(productionSection);
       }
+      photoFolder.appendChild(photoContent);
+      if (photoContent.childNodes.length) card.appendChild(photoFolder);
       const status = document.createElement("span");
       status.className = "client-order-status";
       status.textContent = order.status || "Pendente";
