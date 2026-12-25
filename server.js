@@ -551,47 +551,40 @@ app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.single('referen
     const notes = String(req.body.notes || '').trim().slice(0, 2000);
     const quantity = Number(req.body.quantity || 1);
     const deadline = String(req.body.deadline || '').trim();
+    const code = String(req.body.clientCode || '').trim().toUpperCase();
     const referenceFile = req.file;
     if (!isAllowedImage(referenceFile)) return res.status(400).json({ error: 'A fotografia original não é uma imagem JPG, PNG ou WEBP válida.' });
-    if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
+    if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project || !code) return res.status(400).json({ error: 'Preenche nome, contacto, email, nome do projeto e código do cliente.' });
+    if (!/^3D-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) return res.status(400).json({ error: 'O código deve começar por 3D- e conter apenas letras e números separados por hífen. Exemplo: 3D-CARLOS.' });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
     if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return res.status(400).json({ error: 'Data limite inválida.' });
-    const slug = name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'CLIENTE';
-    const baseCode = '3D-' + slug;
     await db.query('BEGIN');
 
-    // Reutiliza o acesso existente do cliente para reunir gerações e encomendas manuais.
+    // O código é sempre escolhido pelo administrador; nunca é gerado automaticamente.
+    const codeInUse = await db.query('SELECT id FROM clients WHERE code_hash = $1 LIMIT 1 FOR UPDATE', [hashCode(code)]);
+    if (codeInUse.rowCount) {
+      await db.query('ROLLBACK');
+      return res.status(409).json({ error: 'Esse código já existe. Escolhe outro código para o cliente.' });
+    }
+
+    // Se o email já pertencer a um cliente ativo, mantém o histórico e substitui o acesso pelo código escolhido.
     let client = await db.query(
-      'SELECT id, code_label FROM clients WHERE LOWER(customer_email) = LOWER($1) AND active = TRUE ORDER BY created_at ASC LIMIT 1 FOR UPDATE',
+      'SELECT id FROM clients WHERE LOWER(customer_email) = LOWER($1) AND active = TRUE ORDER BY created_at ASC LIMIT 1 FOR UPDATE',
       [email]
     );
-
-    if (!client.rowCount) {
-      client = await db.query(
-        'SELECT id, code_label, customer_email FROM clients WHERE code_hash = $1 AND active = TRUE FOR UPDATE',
-        [hashCode(baseCode)]
+    if (client.rowCount) {
+      await db.query(
+        'UPDATE clients SET code_hash = $1, code_label = $2, customer_name = $3, customer_phone = $4, customer_email = $5 WHERE id = $6',
+        [hashCode(code), code, name, phone, email, client.rows[0].id]
       );
-      if (client.rowCount && client.rows[0].customer_email &&
-          String(client.rows[0].customer_email).toLowerCase() !== email.toLowerCase()) {
-        const uniqueCode = baseCode + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
-        client = await db.query(
-          'INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id, code_label',
-          [hashCode(uniqueCode), uniqueCode, name, phone, email]
-        );
-      } else if (!client.rowCount) {
-        client = await db.query(
-          'INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id, code_label',
-          [hashCode(baseCode), baseCode, name, phone, email]
-        );
-      }
+    } else {
+      client = await db.query(
+        'INSERT INTO clients (code_hash, code_label, customer_name, customer_phone, customer_email, max_generations) VALUES ($1,$2,$3,$4,$5,0) RETURNING id',
+        [hashCode(code), code, name, phone, email]
+      );
     }
 
     const clientId = client.rows[0].id;
-    const code = client.rows[0].code_label || baseCode;
-    await db.query(
-      'UPDATE clients SET customer_name = $1, customer_phone = $2, customer_email = $3 WHERE id = $4',
-      [name, phone, email, clientId]
-    );
     const taskId = 'MANUAL-' + crypto.randomUUID();
     const order = await db.query(`INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name, customer_phone, customer_email, customer_notes, deadline, status, quantity, reference_image_data, reference_image_mime, reference_image_name, model_preview_image_data, model_preview_image_mime, model_preview_image_name, model_3d_data, model_3d_format, model_3d_name, legacy)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Pendente',$10,$11,$12,$13,NULL,NULL,NULL,NULL,NULL,NULL,FALSE) RETURNING id`,
