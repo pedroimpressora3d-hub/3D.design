@@ -73,6 +73,14 @@
     .calc-result span { display:block; color:#aaa; font-size:12px; margin-bottom:7px; }
     .calc-result strong { font-size:20px; }
     .calc-note { color:#aaa; font-size:13px; }
+    .order-folders{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:18px}
+    .order-folder{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:8px;margin:0;padding:12px;background:#15171c;color:#ddd;border:1px solid #34363e;border-radius:10px;text-align:left;min-height:62px}
+    .order-folder .folder-icon{font-size:20px}
+    .order-folder .folder-name{font-size:12px;font-weight:600}
+    .order-folder strong{font-size:13px;color:#a7e8b0}
+    .order-folder.active{border-color:#a7e8b0;background:#202820}
+    .order-folder.active .folder-name{color:#fff}
+    .order-folder:hover{border-color:#888}
     .admin-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0 22px}
     .admin-menu button{margin:0;background:#20232b;color:#ddd;border:1px solid #3b3e48;text-align:left;display:flex;align-items:center;gap:10px;min-height:54px}
     .admin-menu button:hover{border-color:#aaa;background:#292d37}
@@ -201,6 +209,16 @@
         <div class="panel"><strong id="countReview">0</strong><p>Em análise</p></div>
         <div class="panel"><strong id="countApproved">0</strong><p>Orçamentos enviados</p></div>
         <div class="panel"><strong id="countDone">0</strong><p>Concluídas</p></div>
+      </div>
+      <div class="order-folders" id="orderFolders" aria-label="Pastas de encomendas">
+        <button type="button" class="order-folder active" data-folder="all"><span class="folder-icon">📁</span><span class="folder-name">Todas</span><strong id="folderCountAll">0</strong></button>
+        <button type="button" class="order-folder" data-folder="pending"><span class="folder-icon">🕒</span><span class="folder-name">Pendentes</span><strong id="folderCountPending">0</strong></button>
+        <button type="button" class="order-folder" data-folder="review"><span class="folder-icon">🔎</span><span class="folder-name">Em análise</span><strong id="folderCountReview">0</strong></button>
+        <button type="button" class="order-folder" data-folder="quotes"><span class="folder-icon">💶</span><span class="folder-name">Orçamentos</span><strong id="folderCountQuotes">0</strong></button>
+        <button type="button" class="order-folder" data-folder="production"><span class="folder-icon">🛠️</span><span class="folder-name">Em produção</span><strong id="folderCountProduction">0</strong></button>
+        <button type="button" class="order-folder" data-folder="sent"><span class="folder-icon">🚚</span><span class="folder-name">Enviados</span><strong id="folderCountSent">0</strong></button>
+        <button type="button" class="order-folder" data-folder="done"><span class="folder-icon">✅</span><span class="folder-name">Concluídos</span><strong id="folderCountDone">0</strong></button>
+        <button type="button" class="order-folder" data-folder="rejected"><span class="folder-icon">↩️</span><span class="folder-name">Recusados</span><strong id="folderCountRejected">0</strong></button>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
         <input id="orderSearch" type="search" placeholder="Pesquisar cliente, email, código ou projeto" style="flex:2;min-width:220px">
@@ -494,24 +512,52 @@ $('shareButton').addEventListener('click', async () => {
 
 let allOrders = [];
 
+let selectedOrderFolder = 'all';
+const orderFolderStatuses = {
+  all: null,
+  pending: ['Pendente'],
+  review: ['Em análise'],
+  quotes: ['Orçamento enviado', 'Novo orçamento enviado', 'Orçamento aceite', 'Orçamento recusado'],
+  production: ['Em produção'],
+  sent: ['Enviado'],
+  done: ['Concluído'],
+  rejected: ['Orçamento recusado']
+};
+
 function renderOrderStats() {
   $('countTotal').textContent = allOrders.length;
   $('countPending').textContent = allOrders.filter(o => o.status === 'Pendente').length;
   $('countReview').textContent = allOrders.filter(o => o.status === 'Em análise').length;
-  $('countApproved').textContent = allOrders.filter(o => o.status === 'Orçamento enviado').length;
+  $('countApproved').textContent = allOrders.filter(o => ['Orçamento enviado', 'Novo orçamento enviado'].includes(o.status)).length;
   $('countDone').textContent = allOrders.filter(o => o.status === 'Concluído').length;
+  const counts = {
+    all: allOrders.length,
+    pending: allOrders.filter(o => o.status === 'Pendente').length,
+    review: allOrders.filter(o => o.status === 'Em análise').length,
+    quotes: allOrders.filter(o => orderFolderStatuses.quotes.includes(o.status)).length,
+    production: allOrders.filter(o => o.status === 'Em produção').length,
+    sent: allOrders.filter(o => o.status === 'Enviado').length,
+    done: allOrders.filter(o => o.status === 'Concluído').length,
+    rejected: allOrders.filter(o => o.status === 'Orçamento recusado').length
+  };
+  for (const [folder, count] of Object.entries(counts)) {
+    const target = $('folderCount' + folder.charAt(0).toUpperCase() + folder.slice(1));
+    if (target) target.textContent = count;
+  }
 }
 
 function renderOrders() {
   const search = $('orderSearch').value.trim().toLocaleLowerCase('pt-PT');
   const statusFilter = $('orderStatusFilter').value;
+  const folderStatuses = orderFolderStatuses[selectedOrderFolder];
   const filtered = allOrders.filter(order => {
     const searchable = [
       order.customer_name, order.customer_phone, order.customer_email,
       order.code_label, order.project_name, order.task_id
     ].join(' ').toLocaleLowerCase('pt-PT');
     return (!search || searchable.includes(search)) &&
-      (!statusFilter || order.status === statusFilter);
+      (!statusFilter || order.status === statusFilter) &&
+      (!folderStatuses || folderStatuses.includes(order.status));
   });
 
   const body = $('ordersTable');
@@ -552,6 +598,7 @@ function renderOrders() {
         });
         order.status = select.value;
         renderOrderStats();
+        renderOrders();
       } catch (error) {
         alert(error.message);
         select.value = previous;
@@ -1095,6 +1142,15 @@ calculatePrintCost();
 
 $('refreshButton').addEventListener('click', refreshClients);
 $('refreshOrdersButton').addEventListener('click', refreshOrders);
+document.querySelectorAll('[data-folder]').forEach(button => {
+  button.addEventListener('click', () => {
+    selectedOrderFolder = button.dataset.folder;
+    document.querySelectorAll('[data-folder]').forEach(folderButton => {
+      folderButton.classList.toggle('active', folderButton === button);
+    });
+    renderOrders();
+  });
+});
 $('orderSearch').addEventListener('input', renderOrders);
 $('orderStatusFilter').addEventListener('change', renderOrders);
 </script>
