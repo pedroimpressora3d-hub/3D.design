@@ -1,3 +1,6 @@
+import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
+import { STLLoader } from 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/STLLoader.js';
+import { OrbitControls } from 'https://unpkg.com/three@0.170.0/examples/jsm/controls/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -295,6 +298,46 @@ async function loadClientOrders() {
           if (modelResponse.ok) modelImage.src = URL.createObjectURL(await modelResponse.blob());
           else modelImage.alt = "A pré-visualização do modelo não está disponível.";
           modelWrap.append(modelLabel, modelImage); images.appendChild(modelWrap);
+        }
+        if (order.has_model_3d) {
+          const section = document.createElement('section');
+          section.style.cssText = 'margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)';
+          const title = document.createElement('h4'); title.textContent = 'Explora o modelo em 3D'; title.style.margin = '0 0 8px';
+          const viewer = document.createElement('div'); viewer.style.cssText = 'width:100%;height:360px;max-width:720px;border-radius:12px;overflow:hidden;background:#101318;position:relative';
+          const loading = document.createElement('p'); loading.textContent = 'A carregar modelo 3D...'; loading.style.cssText = 'position:absolute;z-index:2;top:8px;left:12px;color:#ddd;font-size:12px';
+          viewer.appendChild(loading); section.append(title, viewer);
+          const response3d = await fetch('/api/client/orders/' + encodeURIComponent(order.id) + '/model-3d', { headers: authHeaders(), cache: 'no-store' });
+          if (response3d.ok) {
+            const blob = await response3d.blob(); const url = URL.createObjectURL(blob);
+            if (blob.type.includes('gltf')) {
+              const model = document.createElement('model-viewer');
+              model.setAttribute('src', url); model.setAttribute('camera-controls', ''); model.setAttribute('auto-rotate', '');
+              model.setAttribute('shadow-intensity', '1'); model.style.cssText = 'width:100%;height:100%;background:#101318';
+              viewer.appendChild(model); loading.remove();
+            } else {
+              try {
+                const renderer = new THREE.WebGLRenderer({ antialias: true });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(viewer.clientWidth, viewer.clientHeight);
+                renderer.setClearColor(0x101318); viewer.appendChild(renderer.domElement);
+                const scene = new THREE.Scene(); scene.background = new THREE.Color(0x101318);
+                const camera = new THREE.PerspectiveCamera(45, viewer.clientWidth / viewer.clientHeight, 0.1, 100000);
+                scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2));
+                const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(1, 2, 3); scene.add(light);
+                const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+                const geometry = new STLLoader().parse(await blob.arrayBuffer()); geometry.computeVertexNormals(); geometry.computeBoundingBox();
+                const center = geometry.boundingBox.getCenter(new THREE.Vector3()); geometry.translate(-center.x, -center.y, -center.z);
+                const material = new THREE.MeshStandardMaterial({ color: 0xbfc7d5, metalness: 0.1, roughness: 0.7 });
+                scene.add(new THREE.Mesh(geometry, material));
+                const bounds = geometry.boundingBox.getSize(new THREE.Vector3()); const distance = Math.max(bounds.x, bounds.y, bounds.z, 1) * 2.2;
+                camera.position.set(distance, distance * 0.8, distance); controls.update();
+                const resize = () => { const w = viewer.clientWidth, h = viewer.clientHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); };
+                const observer = new ResizeObserver(resize); observer.observe(viewer);
+                const animate = () => { if (!viewer.isConnected) { observer.disconnect(); renderer.dispose(); geometry.dispose(); material.dispose(); return; } controls.update(); renderer.render(scene, camera); requestAnimationFrame(animate); };
+                loading.remove(); animate();
+              } catch (error) { loading.textContent = 'Não foi possível abrir este STL. Confirma o ficheiro e tenta novamente.'; console.error(error); }
+            }
+          } else loading.textContent = 'O modelo 3D não está disponível.';
+          photoContent.appendChild(section);
         }
         photoContent.appendChild(images);
       }
