@@ -505,7 +505,7 @@ app.get('/api/client/orders/:id/model-3d', requireClient, async (req, res) => {
     const result = await pool.query('SELECT model_3d_data, model_3d_format, model_3d_name FROM orders WHERE id = $1 AND client_id = $2 AND legacy = FALSE', [req.params.id, req.clientId]);
     if (!result.rowCount || !result.rows[0].model_3d_data) return res.status(404).json({ error: 'Modelo 3D não encontrado.' });
     const row = result.rows[0];
-    res.setHeader('Content-Type', row.model_3d_format === 'glb' ? 'model/gltf-binary' : 'model/stl');
+    res.setHeader('Content-Type', row.model_3d_format === 'glb' ? 'model/gltf-binary' : row.model_3d_format === '3mf' ? 'model/3mf' : 'model/stl');
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(row.model_3d_data);
   } catch (error) { console.error('Erro ao carregar modelo 3D:', error); res.status(500).json({ error: 'Não foi possível carregar o modelo 3D.' }); }
@@ -516,9 +516,10 @@ app.post('/api/admin/orders/:id/model-3d', requireAdmin, upload.single('model3d'
   try {
     const file = req.file;
     const extension = String(file?.originalname || '').toLowerCase().split('.').pop();
-    if (!file || !['glb', 'stl'].includes(extension)) return res.status(400).json({ error: 'Seleciona um ficheiro GLB ou STL.' });
+    if (!file || !['glb', 'stl', '3mf'].includes(extension)) return res.status(400).json({ error: 'Seleciona um ficheiro GLB, STL ou 3MF.' });
     if (extension === 'glb' && (file.buffer.length < 12 || file.buffer.toString('ascii', 0, 4) !== 'glTF')) return res.status(400).json({ error: 'O ficheiro GLB não parece ser válido.' });
     if (extension === 'stl' && file.buffer.length < 84) return res.status(400).json({ error: 'O ficheiro STL parece estar incompleto ou inválido.' });
+    if (extension === '3mf' && (file.buffer.length < 4 || file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b)) return res.status(400).json({ error: 'O ficheiro 3MF não parece ser um pacote válido.' });
     const result = await pool.query(`UPDATE orders SET model_3d_data = $1, model_3d_format = $2, model_3d_name = $3, updated_at = NOW() WHERE id = $4 AND legacy = FALSE RETURNING id`, [file.buffer, extension, file.originalname, req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
     res.json({ success: true, format: extension, message: 'Modelo 3D guardado. O cliente já o pode explorar.' });
