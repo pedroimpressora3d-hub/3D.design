@@ -11,3 +11,16 @@
 .material-color-row span{min-width:0;overflow-wrap:anywhere}
 .material-color-row select{max-width:165px;padding:9px;font-size:10px}
 @media(max-width:430px){.material-color-row select{max-width:145px}}
+
+
+/* Navegação da área de cliente */
+.client-menu{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:2px}
+.client-menu button{display:grid;grid-template-columns:38px 1fr;grid-template-rows:auto auto;column-gap:12px;align-items:center;text-align:left;padding:15px 17px;border:1px solid var(--line);border-radius:13px;background:#171a20;color:var(--text);cursor:pointer;transition:border-color .2s,background .2s}
+.client-menu button>span{grid-row:1/3;width:38px;height:38px;border-radius:10px;background:#b9f36b18;color:var(--accent);display:grid;place-items:center;font-size:19px}
+.client-menu button b{font:600 12px var(--display)}
+.client-menu button small{font-size:10px;color:var(--muted);margin-top:4px}
+.client-menu button:hover{border-color:#68704f}
+.client-menu button.active{border-color:var(--accent);background:#b9f36b0d}
+.client-view{display:none}
+.client-view.active{display:block}
+@media(max-width:600px){.client-menu{grid-template-columns:1fr}.client-menu button{padding:13px}}
