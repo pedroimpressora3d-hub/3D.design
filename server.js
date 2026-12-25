@@ -266,6 +266,9 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_preview_image_data BYTEA`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_preview_image_mime TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_preview_image_name TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_3d_data BYTEA`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_3d_format TEXT`);
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS model_3d_name TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_options JSONB`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_token_hash TEXT`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_decision TEXT`);
@@ -406,6 +409,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
              created_at, updated_at, legacy,
              (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
+             (model_3d_data IS NOT NULL) AS has_model_3d,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
              COALESCE((SELECT json_agg(json_build_object('id', f.id, 'decision', f.decision, 'message', f.message, 'has_image', f.image_data IS NOT NULL, 'created_at', f.created_at) ORDER BY f.created_at DESC) FROM order_project_feedback f WHERE f.order_id = orders.id), '[]'::json) AS project_feedback,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
@@ -493,6 +497,32 @@ app.post('/api/admin/orders/:id/model-preview', requireAdmin, upload.single('mod
     console.error('Erro ao guardar pré-visualização do modelo:', error);
     res.status(500).json({ error: 'Não foi possível guardar a pré-visualização.' });
   }
+});
+
+// CLIENTE: ficheiro 3D protegido pela sessão e propriedade da encomenda
+app.get('/api/client/orders/:id/model-3d', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT model_3d_data, model_3d_format, model_3d_name FROM orders WHERE id = $1 AND client_id = $2 AND legacy = FALSE', [req.params.id, req.clientId]);
+    if (!result.rowCount || !result.rows[0].model_3d_data) return res.status(404).json({ error: 'Modelo 3D não encontrado.' });
+    const row = result.rows[0];
+    res.setHeader('Content-Type', row.model_3d_format === 'glb' ? 'model/gltf-binary' : 'model/stl');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(row.model_3d_data);
+  } catch (error) { console.error('Erro ao carregar modelo 3D:', error); res.status(500).json({ error: 'Não foi possível carregar o modelo 3D.' }); }
+});
+
+// ADMIN: carregar ou substituir ficheiro GLB/STL para o cliente
+app.post('/api/admin/orders/:id/model-3d', requireAdmin, upload.single('model3d'), async (req, res) => {
+  try {
+    const file = req.file;
+    const extension = String(file?.originalname || '').toLowerCase().split('.').pop();
+    if (!file || !['glb', 'stl'].includes(extension)) return res.status(400).json({ error: 'Seleciona um ficheiro GLB ou STL.' });
+    if (extension === 'glb' && (file.buffer.length < 12 || file.buffer.toString('ascii', 0, 4) !== 'glTF')) return res.status(400).json({ error: 'O ficheiro GLB não parece ser válido.' });
+    if (extension === 'stl' && file.buffer.length < 84) return res.status(400).json({ error: 'O ficheiro STL parece estar incompleto ou inválido.' });
+    const result = await pool.query(`UPDATE orders SET model_3d_data = $1, model_3d_format = $2, model_3d_name = $3, updated_at = NOW() WHERE id = $4 AND legacy = FALSE RETURNING id`, [file.buffer, extension, file.originalname, req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Encomenda não encontrada.' });
+    res.json({ success: true, format: extension, message: 'Modelo 3D guardado. O cliente já o pode explorar.' });
+  } catch (error) { console.error('Erro ao guardar modelo 3D:', error); res.status(500).json({ error: 'Não foi possível guardar o modelo 3D.' }); }
 });
 
 // ADMIN: criar encomenda manual com fotografia original e pré-visualização do modelo preparado pela 3D.Design
