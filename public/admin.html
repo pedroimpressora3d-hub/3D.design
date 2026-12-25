@@ -319,7 +319,11 @@ $('createManualOrderButton').addEventListener('click', async () => {
   const button = $('createManualOrderButton'); button.disabled = true; message.textContent = 'A criar encomenda...';
   try {
     const response = await fetch('/api/admin/manual-orders', { method:'POST', headers:{'X-Admin-Secret':adminSecret}, body:form });
-    const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || 'Não foi possível criar.');
+    const rawResponse = await response.text();
+    let data = {};
+    try { data = rawResponse ? JSON.parse(rawResponse) : {}; }
+    catch { throw new Error('O servidor respondeu com erro (HTTP ' + response.status + '). Atualiza a página e tenta novamente.'); }
+    if (!response.ok) throw new Error(data.error || 'Não foi possível criar (HTTP ' + response.status + ').');
     manualOrderCode = data.code; $('manualOrderCode').textContent = 'Código do cliente: ' + data.code;
     $('manualOrderShareButton').classList.remove('hidden');
     message.textContent = 'Encomenda #' + data.orderId + ' criada' + (model3dFile ? ' com o modelo 3D.' : '') + (modelPreview ? ' Com imagem de pré-visualização.' : '') + ' Não foram consumidas tentativas Meshy.';
