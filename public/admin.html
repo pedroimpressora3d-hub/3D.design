@@ -79,6 +79,10 @@
     .order-folder .folder-name{font-size:12px;font-weight:600}
     .order-folder strong{font-size:13px;color:#a7e8b0}
     .order-folder.active{border-color:#a7e8b0;background:#202820}
+    .order-folder.priority-folder{border-color:#8c6b36;background:#241e14}
+    .order-folder.priority-folder .folder-icon{color:#f2bd61}
+    .order-folder.priority-folder strong{color:#f2bd61}
+    .order-folder.priority-folder.active{border-color:#f2bd61;background:#332713}
     .order-folder.active .folder-name{color:#fff}
     .order-folder:hover{border-color:#888}
     .admin-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0 22px}
@@ -212,6 +216,7 @@
       </div>
       <div class="order-folders" id="orderFolders" aria-label="Pastas de encomendas">
         <button type="button" class="order-folder active" data-folder="all"><span class="folder-icon">📁</span><span class="folder-name">Todas</span><strong id="folderCountAll">0</strong></button>
+        <button type="button" class="order-folder priority-folder" data-folder="priority"><span class="folder-icon">⏰</span><span class="folder-name">Prioridades</span><strong id="folderCountPriority">0</strong></button>
         <button type="button" class="order-folder" data-folder="pending"><span class="folder-icon">🕒</span><span class="folder-name">Pendentes</span><strong id="folderCountPending">0</strong></button>
         <button type="button" class="order-folder" data-folder="review"><span class="folder-icon">🔎</span><span class="folder-name">Em análise</span><strong id="folderCountReview">0</strong></button>
         <button type="button" class="order-folder" data-folder="quotes"><span class="folder-icon">💶</span><span class="folder-name">Orçamentos</span><strong id="folderCountQuotes">0</strong></button>
@@ -515,6 +520,7 @@ let allOrders = [];
 let selectedOrderFolder = 'all';
 const orderFolderStatuses = {
   all: null,
+  priority: null,
   pending: ['Pendente'],
   review: ['Em análise'],
   quotes: ['Orçamento enviado', 'Novo orçamento enviado', 'Orçamento aceite', 'Orçamento recusado'],
@@ -524,6 +530,18 @@ const orderFolderStatuses = {
   rejected: ['Orçamento recusado']
 };
 
+function isPriorityOrder(order) {
+  if (!order.deadline || ['Enviado', 'Concluído', 'Orçamento recusado'].includes(order.status)) return false;
+  const deadlineText = String(order.deadline).slice(0, 10);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(deadlineText)) return false;
+  const [year, month, day] = deadlineText.split('-').map(Number);
+  const deadlineDay = Date.UTC(year, month - 1, day);
+  const now = new Date();
+  const todayDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysRemaining = Math.round((deadlineDay - todayDay) / 86400000);
+  return daysRemaining <= 7;
+}
+
 function renderOrderStats() {
   $('countTotal').textContent = allOrders.length;
   $('countPending').textContent = allOrders.filter(o => o.status === 'Pendente').length;
@@ -532,6 +550,7 @@ function renderOrderStats() {
   $('countDone').textContent = allOrders.filter(o => o.status === 'Concluído').length;
   const counts = {
     all: allOrders.length,
+    priority: allOrders.filter(isPriorityOrder).length,
     pending: allOrders.filter(o => o.status === 'Pendente').length,
     review: allOrders.filter(o => o.status === 'Em análise').length,
     quotes: allOrders.filter(o => orderFolderStatuses.quotes.includes(o.status)).length,
@@ -557,6 +576,7 @@ function renderOrders() {
     ].join(' ').toLocaleLowerCase('pt-PT');
     return (!search || searchable.includes(search)) &&
       (!statusFilter || order.status === statusFilter) &&
+      (selectedOrderFolder !== 'priority' || isPriorityOrder(order)) &&
       (!folderStatuses || folderStatuses.includes(order.status));
   });
 
