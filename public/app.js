@@ -471,6 +471,39 @@ async function loadClientOrders() {
         details.appendChild(line);
       });
       card.appendChild(details);
+
+      const feedbackSection = document.createElement("section");
+      feedbackSection.style.cssText = "margin:16px 0;padding:16px;border:1px solid rgba(121,201,158,.35);border-radius:12px;background:rgba(121,201,158,.045)";
+      const feedbackHeading = document.createElement("h4"); feedbackHeading.textContent = "A tua resposta ao projeto"; feedbackHeading.style.margin = "0 0 8px";
+      const feedbackIntro = document.createElement("p"); feedbackIntro.textContent = "Diz-nos se queres avançar, pedir alterações ou não avançar. Se pedires alterações, podes anexar uma fotografia."; feedbackIntro.style.cssText = "font-size:13px;color:#bbb;margin:0 0 12px";
+      const feedbackList = Array.isArray(order.project_feedback) ? order.project_feedback : [];
+      feedbackSection.append(feedbackHeading, feedbackIntro);
+      if (feedbackList.length) {
+        const latest = feedbackList[0];
+        const labels = { advance: "Quer avançar", changes: "Solicitou alterações", decline: "Não pretende avançar" };
+        const lastReply = document.createElement("p"); lastReply.textContent = "Última resposta: " + (labels[latest.decision] || latest.decision) + " — " + new Date(latest.created_at).toLocaleString("pt-PT"); lastReply.style.cssText = "font-size:13px;color:#a7e8b0;font-weight:600"; feedbackSection.appendChild(lastReply);
+        if (latest.message) { const note = document.createElement("p"); note.textContent = latest.message; note.style.cssText = "white-space:pre-wrap;color:#ddd;font-size:13px"; feedbackSection.appendChild(note); }
+        if (latest.has_image) { const photo = document.createElement("img"); photo.alt = "Fotografia enviada com o pedido de alteração"; photo.style.cssText = "display:block;max-width:100%;max-height:260px;object-fit:contain;border-radius:8px;margin:8px 0"; const photoResponse = await fetch("/api/client/project-feedback/" + encodeURIComponent(latest.id) + "/image", { headers: authHeaders(), cache: "no-store" }); if (photoResponse.ok) photo.src = URL.createObjectURL(await photoResponse.blob()); feedbackSection.appendChild(photo); }
+      }
+      const decisionLabel = document.createElement("label"); decisionLabel.textContent = "A tua decisão"; decisionLabel.style.cssText = "display:block;font-size:13px;margin:8px 0 5px;font-weight:600";
+      const decisionSelect = document.createElement("select"); decisionSelect.style.cssText = "width:100%;padding:11px;border-radius:8px;background:#17191f;color:#fff;border:1px solid #555";
+      decisionSelect.innerHTML = '<option value="advance">Quero avançar com este projeto</option><option value="changes">Quero alterar alguma coisa</option><option value="decline">Não pretendo avançar</option>';
+      const messageInput = document.createElement("textarea"); messageInput.placeholder = "Mensagem adicional (opcional)..."; messageInput.maxLength = 1500; messageInput.rows = 3; messageInput.style.cssText = "display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:11px;border-radius:8px;background:#17191f;color:#fff;border:1px solid #555";
+      const imageLabel = document.createElement("label"); imageLabel.textContent = "Fotografia de referência (opcional)"; imageLabel.style.cssText = "display:block;font-size:13px;margin:8px 0 5px";
+      const imageInput = document.createElement("input"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp"; imageInput.style.cssText = "display:block;width:100%;margin:6px 0 12px;color:#ddd";
+      const updateFields = () => { const changes = decisionSelect.value === "changes"; messageInput.required = changes; messageInput.placeholder = changes ? "Explica o que pretendes alterar (obrigatório)..." : "Mensagem adicional (opcional)..."; imageLabel.hidden = !changes; imageInput.hidden = !changes; if (!changes) imageInput.value = ""; };
+      decisionSelect.addEventListener("change", updateFields); updateFields();
+      const sendFeedback = document.createElement("button"); sendFeedback.type = "button"; sendFeedback.textContent = "Enviar resposta à 3D.Design"; sendFeedback.style.cssText = "padding:11px 16px;border:0;border-radius:8px;background:#79c99e;color:#101114;font-weight:700;cursor:pointer";
+      const feedbackStatus = document.createElement("p"); feedbackStatus.style.cssText = "font-size:13px;margin:9px 0 0;color:#a7e8b0";
+      sendFeedback.addEventListener("click", async () => {
+        if (decisionSelect.value === "changes" && messageInput.value.trim().length < 3) { feedbackStatus.textContent = "Explica brevemente o que pretendes alterar."; return; }
+        const form = new FormData(); form.append("decision", decisionSelect.value); form.append("message", messageInput.value.trim()); if (imageInput.files && imageInput.files[0]) form.append("feedbackImage", imageInput.files[0]);
+        sendFeedback.disabled = true; feedbackStatus.textContent = "A enviar a tua resposta...";
+        try { const response = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/feedback", { method:"POST", headers:authHeaders(), body:form }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "Não foi possível enviar a resposta."); feedbackStatus.textContent = "Resposta enviada com sucesso. A 3D.Design já pode consultar a tua decisão."; await loadClientOrders(); }
+        catch (error) { feedbackStatus.textContent = error.message; sendFeedback.disabled = false; }
+      });
+      feedbackSection.append(decisionLabel, decisionSelect, messageInput, imageLabel, imageInput, sendFeedback, feedbackStatus);
+      card.appendChild(feedbackSection);
       container.appendChild(card);
     }
   } catch (error) {
