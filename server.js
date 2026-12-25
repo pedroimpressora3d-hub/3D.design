@@ -540,7 +540,7 @@ app.post('/api/admin/orders/:id/model-3d', requireAdmin, model3dUpload.single('m
 });
 
 // ADMIN: criar encomenda manual com fotografia original e pré-visualização do modelo preparado pela 3D.Design
-app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.fields([{ name: 'referenceImage', maxCount: 1 }, { name: 'modelPreviewImage', maxCount: 1 }, { name: 'model3dFile', maxCount: 1 }]), async (req, res) => {
+app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.single('referenceImage'), async (req, res) => {
   let db;
   try {
     db = await pool.connect();
@@ -552,15 +552,7 @@ app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.fields([{ name:
     const quantity = Number(req.body.quantity || 1);
     const deadline = String(req.body.deadline || '').trim();
     const referenceFile = req.files?.referenceImage?.[0];
-    const modelPreviewFile = req.files?.modelPreviewImage?.[0];
-    const model3dFile = req.files?.model3dFile?.[0];
-    const model3dFormat = String(model3dFile?.originalname || '').toLowerCase().split('.').pop();
     if (!isAllowedImage(referenceFile)) return res.status(400).json({ error: 'A fotografia original não é uma imagem JPG, PNG ou WEBP válida.' });
-    if (modelPreviewFile && !isAllowedImage(modelPreviewFile)) return res.status(400).json({ error: 'A imagem de pré-visualização não é uma imagem JPG, PNG ou WEBP válida.' });
-    if (model3dFile && !['3mf', 'glb', 'stl'].includes(model3dFormat)) return res.status(400).json({ error: 'O modelo 3D tem de ser um ficheiro 3MF, GLB ou STL.' });
-    if (model3dFile && model3dFormat === 'glb' && (model3dFile.buffer.length < 12 || model3dFile.buffer.toString('ascii', 0, 4) !== 'glTF')) return res.status(400).json({ error: 'O ficheiro GLB não parece ser válido.' });
-    if (model3dFile && model3dFormat === 'stl' && model3dFile.buffer.length < 84) return res.status(400).json({ error: 'O ficheiro STL parece estar incompleto ou inválido.' });
-    if (model3dFile && model3dFormat === '3mf' && (model3dFile.buffer.length < 4 || model3dFile.buffer[0] !== 0x50 || model3dFile.buffer[1] !== 0x4b)) return res.status(400).json({ error: 'O ficheiro 3MF não parece ser um pacote válido.' });
     if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
     if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return res.status(400).json({ error: 'Data limite inválida.' });
@@ -602,8 +594,8 @@ app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.fields([{ name:
     );
     const taskId = 'MANUAL-' + crypto.randomUUID();
     const order = await db.query(`INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name, customer_phone, customer_email, customer_notes, deadline, status, quantity, reference_image_data, reference_image_mime, reference_image_name, model_preview_image_data, model_preview_image_mime, model_preview_image_name, model_3d_data, model_3d_format, model_3d_name, legacy)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Pendente',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,FALSE) RETURNING id`,
-      [clientId, code, taskId, project, name, phone, email, notes || null, deadline || null, quantity, referenceFile.buffer, referenceFile.mimetype, referenceFile.originalname, modelPreviewFile?.buffer || null, modelPreviewFile?.mimetype || null, modelPreviewFile?.originalname || null, model3dFile?.buffer || null, model3dFile ? model3dFormat : null, model3dFile?.originalname || null]);
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Pendente',$10,$11,$12,$13,NULL,NULL,NULL,NULL,NULL,NULL,FALSE) RETURNING id`,
+      [clientId, code, taskId, project, name, phone, email, notes || null, deadline || null, quantity, referenceFile.buffer, referenceFile.mimetype, referenceFile.originalname]);
     await db.query('INSERT INTO order_status_history (order_id, status) VALUES ($1,$2)', [order.rows[0].id, 'Pendente']);
     await db.query('COMMIT');
     res.json({ success: true, code, orderId: order.rows[0].id });
