@@ -543,7 +543,9 @@ function renderOrders() {
 
     const detailsCell = document.createElement('td');
     const detailsButton = document.createElement('button');
-    detailsButton.textContent = 'Detalhes';
+    const projectFeedbackCount = Array.isArray(order.project_feedback) ? order.project_feedback.length : 0;
+    detailsButton.textContent = projectFeedbackCount ? 'Detalhes · ' + projectFeedbackCount + ' resposta(s)' : 'Detalhes';
+    if (projectFeedbackCount) { detailsButton.style.borderColor = '#79c99e'; detailsButton.style.color = '#a7e8b0'; }
     detailsButton.addEventListener('click', async () => {
       const existing = body.querySelector('[data-details-for="' + order.id + '"]');
       if (existing) { existing.remove(); detailsButton.textContent = 'Detalhes'; return; }
