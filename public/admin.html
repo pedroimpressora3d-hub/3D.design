@@ -73,6 +73,15 @@
     .calc-result span { display:block; color:#aaa; font-size:12px; margin-bottom:7px; }
     .calc-result strong { font-size:20px; }
     .calc-note { color:#aaa; font-size:13px; }
+    .admin-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0 22px}
+    .admin-menu button{margin:0;background:#20232b;color:#ddd;border:1px solid #3b3e48;text-align:left;display:flex;align-items:center;gap:10px;min-height:54px}
+    .admin-menu button:hover{border-color:#aaa;background:#292d37}
+    .admin-menu button.active{background:#fff;color:#111;border-color:#fff}
+    .admin-menu button .menu-icon{font-size:19px}
+    .admin-section{display:none}
+    .admin-section.active{display:block}
+    .admin-section > .panel:first-child{margin-top:0}
+    @media(max-width:520px){.admin-menu{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-menu button{font-size:13px;padding:10px}}
     .admin-brand{display:flex;align-items:center;gap:18px;margin:0 0 22px;padding-bottom:18px;border-bottom:1px solid #ffffff18}.admin-brand img{display:block;width:112px;height:132px;object-fit:contain}.admin-brand h1{margin:0 0 5px;font-size:26px}.admin-brand p{margin:0;color:#aaa}@media(max-width:520px){.admin-brand img{width:88px;height:104px}.admin-brand h1{font-size:21px}}
   </style>
 </head>
@@ -89,6 +98,14 @@
   </section>
 
   <section class="hidden" id="dashboard">
+    <nav class="admin-menu" aria-label="Menu administrativo">
+      <button type="button" data-admin-target="ordersSection" class="active"><span class="menu-icon">📦</span> Encomendas</button>
+      <button type="button" data-admin-target="manualOrderPanel"><span class="menu-icon">➕</span> Criar encomenda</button>
+      <button type="button" data-admin-target="codesSection"><span class="menu-icon">🔑</span> Criar código</button>
+      <button type="button" data-admin-target="clientsSection"><span class="menu-icon">👥</span> Clientes</button>
+      <button type="button" data-admin-target="calculatorSection"><span class="menu-icon">🧮</span> Calculadora</button>
+    </nav>
+    <div class="admin-section" id="codesSection">
     <div class="panel">
       <h2>Criar código de cliente</h2>
       <p>Escreve o nome do cliente. O código será criado automaticamente no formato 3D-NOME-CLIENTE.</p>
@@ -101,7 +118,8 @@
       <div class="message" id="createMessage"></div>
     </div>
 
-    <div class="panel" id="manualOrderPanel">
+    </div>
+    <div class="panel admin-section" id="manualOrderPanel">
       <h2>+ Criar encomenda manual</h2>
       <p>Carrega a fotografia recebida do cliente e, se já preparaste o modelo, a respetiva imagem de pré-visualização. O projeto fica associado ao código pessoal do cliente, sem consumir tentativas de geração 3D.</p>
       <div class="calc-grid">
@@ -124,7 +142,7 @@
       <button class="hidden" id="manualOrderShareButton" type="button">Partilhar acesso com cliente</button>
     </div>
 
-    <div class="panel">
+    <div class="panel admin-section" id="clientsSection">
       <h2>Clientes e utilizações</h2>
       <button id="refreshButton">Atualizar lista</button>
       <div class="table-wrap">
@@ -145,7 +163,7 @@
       <div class="message" id="tableMessage"></div>
     </div>
 
-    <div class="panel" id="costCalculator">
+    <div class="panel admin-section" id="calculatorSection">
       <h2>Calculadora de custos de impressão 3D</h2>
       <p>Calcula o custo de produção e o preço sugerido ao cliente. A margem está definida em 100% sobre o custo.</p>
       <div class="calc-grid">
@@ -173,7 +191,7 @@
       <div class="message" id="calcMessage"></div>
     </div>
 
-    <div class="panel">
+    <div class="panel admin-section active" id="ordersSection">
       <h2>Histórico de encomendas</h2>
       <p>Consulta os pedidos recebidos e atualiza o respetivo estado.</p>
       <button id="refreshOrdersButton">Atualizar encomendas</button>
@@ -227,6 +245,22 @@ let adminSecret = '';
 let lastCode = '';
 
 const $ = id => document.getElementById(id);
+
+function showAdminSection(sectionId) {
+  document.querySelectorAll('.admin-section').forEach(section => {
+    section.classList.toggle('active', section.id === sectionId);
+  });
+  document.querySelectorAll('[data-admin-target]').forEach(button => {
+    const active = button.dataset.adminTarget === sectionId;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', active ? 'page' : 'false');
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+document.querySelectorAll('[data-admin-target]').forEach(button => {
+  button.addEventListener('click', () => showAdminSection(button.dataset.adminTarget));
+});
 
 async function api(url, options = {}) {
   const isFormData = options.body instanceof FormData;
@@ -288,6 +322,7 @@ $('loginButton').addEventListener('click', async () => {
 
     $('loginPanel').classList.add('hidden');
     $('dashboard').classList.remove('hidden');
+    showAdminSection('ordersSection');
 
     await refreshClients();
     await refreshOrders();
