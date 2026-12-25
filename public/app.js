@@ -1,5 +1,6 @@
 import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
 import { STLLoader } from 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/STLLoader.js';
+import { ThreeMFLoader } from 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/3MFLoader.js';
 import { OrbitControls } from 'https://unpkg.com/three@0.170.0/examples/jsm/controls/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
@@ -324,17 +325,28 @@ async function loadClientOrders() {
                 scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2));
                 const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(1, 2, 3); scene.add(light);
                 const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
-                const geometry = new STLLoader().parse(await blob.arrayBuffer()); geometry.computeVertexNormals(); geometry.computeBoundingBox();
-                const center = geometry.boundingBox.getCenter(new THREE.Vector3()); geometry.translate(-center.x, -center.y, -center.z);
-                const material = new THREE.MeshStandardMaterial({ color: 0xbfc7d5, metalness: 0.1, roughness: 0.7 });
-                scene.add(new THREE.Mesh(geometry, material));
-                const bounds = geometry.boundingBox.getSize(new THREE.Vector3()); const distance = Math.max(bounds.x, bounds.y, bounds.z, 1) * 2.2;
+                let modelObject;
+                let disposeGeometries = [];
+                if (blob.type === 'model/3mf' || /\\.3mf$/i.test(order.model_3d_name || '')) {
+                  modelObject = new ThreeMFLoader().parse(await blob.arrayBuffer());
+                  modelObject.traverse(child => { if (child.isMesh) { child.geometry.computeBoundingBox(); disposeGeometries.push(child.geometry); } });
+                } else {
+                  const geometry = new STLLoader().parse(await blob.arrayBuffer()); geometry.computeVertexNormals(); geometry.computeBoundingBox();
+                  const center = geometry.boundingBox.getCenter(new THREE.Vector3()); geometry.translate(-center.x, -center.y, -center.z);
+                  const material = new THREE.MeshStandardMaterial({ color: 0xbfc7d5, metalness: 0.1, roughness: 0.7 });
+                  modelObject = new THREE.Mesh(geometry, material); disposeGeometries.push(geometry);
+                }
+                const boundsBox = new THREE.Box3().setFromObject(modelObject);
+                const center = boundsBox.getCenter(new THREE.Vector3());
+                modelObject.position.sub(center);
+                scene.add(modelObject);
+                const bounds = boundsBox.getSize(new THREE.Vector3()); const distance = Math.max(bounds.x, bounds.y, bounds.z, 1) * 2.2;
                 camera.position.set(distance, distance * 0.8, distance); controls.update();
                 const resize = () => { const w = viewer.clientWidth, h = viewer.clientHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); };
                 const observer = new ResizeObserver(resize); observer.observe(viewer);
                 const animate = () => { if (!viewer.isConnected) { observer.disconnect(); renderer.dispose(); geometry.dispose(); material.dispose(); return; } controls.update(); renderer.render(scene, camera); requestAnimationFrame(animate); };
                 loading.remove(); animate();
-              } catch (error) { loading.textContent = 'Não foi possível abrir este STL. Confirma o ficheiro e tenta novamente.'; console.error(error); }
+              } catch (error) { loading.textContent = 'Não foi possível abrir este ficheiro 3D. Confirma o ficheiro e tenta novamente.'; console.error(error); }
             }
           } else loading.textContent = 'O modelo 3D não está disponível.';
           photoContent.appendChild(section);
