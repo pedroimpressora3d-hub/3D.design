@@ -1,7 +1,26 @@
-import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
-import { STLLoader } from 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/STLLoader.js';
-import { ThreeMFLoader } from 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/3MFLoader.js';
-import { OrbitControls } from 'https://unpkg.com/three@0.170.0/examples/jsm/controls/OrbitControls.js';
+// Carrega as bibliotecas 3D apenas quando um cliente abre um modelo.
+ // Assim, uma falha temporária do CDN não bloqueia o carregamento do login.
+let THREE, STLLoader, ThreeMFLoader, OrbitControls;
+let threeModulesPromise;
+async function loadThreeModules() {
+  if (!threeModulesPromise) {
+    threeModulesPromise = Promise.all([
+      import('https://unpkg.com/three@0.170.0/build/three.module.js'),
+      import('https://unpkg.com/three@0.170.0/examples/jsm/loaders/STLLoader.js'),
+      import('https://unpkg.com/three@0.170.0/examples/jsm/loaders/3MFLoader.js'),
+      import('https://unpkg.com/three@0.170.0/examples/jsm/controls/OrbitControls.js')
+    ]).then(([three, stl, threeMF, controls]) => {
+      THREE = three;
+      STLLoader = stl.STLLoader;
+      ThreeMFLoader = threeMF.ThreeMFLoader;
+      OrbitControls = controls.OrbitControls;
+    }).catch(error => {
+      threeModulesPromise = null;
+      throw error;
+    });
+  }
+  return threeModulesPromise;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -310,6 +329,7 @@ async function loadClientOrders() {
           const response3d = await fetch('/api/client/orders/' + encodeURIComponent(order.id) + '/model-3d', { headers: authHeaders(), cache: 'no-store' });
           if (response3d.ok) {
             const blob = await response3d.blob(); const url = URL.createObjectURL(blob);
+            if (blob.type !== 'model/gltf-binary') await loadThreeModules();
             if (blob.type.includes('gltf')) {
               const model = document.createElement('model-viewer');
               model.setAttribute('src', url); model.setAttribute('camera-controls', ''); model.setAttribute('auto-rotate', '');
