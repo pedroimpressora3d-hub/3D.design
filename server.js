@@ -69,7 +69,14 @@ if (!process.env.DATABASE_URL || !process.env.MESHY_API_KEY || !process.env.ADMI
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
+  ssl: { rejectUnauthorized: false },
+  connectionTimeoutMillis: 15000,
+  idleTimeoutMillis: 30000
+});
+
+// Evita que uma quebra de ligação de um cliente PostgreSQL inativo encerre o processo.
+pool.on('error', (error) => {
+  console.error('Erro inesperado numa ligação PostgreSQL inativa:', error);
 });
 
 app.use(express.json({ limit: '2mb' }));
@@ -534,8 +541,9 @@ app.post('/api/admin/orders/:id/model-3d', requireAdmin, model3dUpload.single('m
 
 // ADMIN: criar encomenda manual com fotografia original e pré-visualização do modelo preparado pela 3D.Design
 app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.fields([{ name: 'referenceImage', maxCount: 1 }, { name: 'modelPreviewImage', maxCount: 1 }, { name: 'model3dFile', maxCount: 1 }]), async (req, res) => {
-  const db = await pool.connect();
+  let db;
   try {
+    db = await pool.connect();
     const name = String(req.body.customerName || '').trim().slice(0, 120);
     const phone = String(req.body.customerPhone || '').trim().slice(0, 40);
     const email = String(req.body.customerEmail || '').trim().toLowerCase().slice(0, 254);
@@ -600,10 +608,22 @@ app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.fields([{ name:
     await db.query('COMMIT');
     res.json({ success: true, code, orderId: order.rows[0].id });
   } catch (error) {
-    await db.query('ROLLBACK').catch(() => {});
-    console.error('Erro ao criar encomenda manual:', error);
-    res.status(500).json({ error: 'Não foi possível criar a encomenda manual.' });
-  } finally { db.release(); }
+    if (db) await db.query('ROLLBACK').catch(() => {});
+    console.error('Erro ao criar encomenda manual:', {
+      message: error.message,
+      code: error.code,
+      detail: error.detail,
+      stack: error.stack
+    });
+    const isDbUnavailable = ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', '57P01'].includes(error.code);
+    res.status(isDbUnavailable ? 503 : 500).json({
+      error: isDbUnavailable
+        ? 'A ligação à base de dados foi interrompida. Aguarda alguns segundos e tenta novamente.'
+        : (error.code === 'LIMIT_FILE_SIZE'
+          ? 'Um dos ficheiros ultrapassa o limite de 100 MB.'
+          : 'Não foi possível criar a encomenda manual. Verifica os ficheiros e tenta novamente.')
+    });
+  } finally { if (db) db.release(); }
 });
 
 // CLIENTE: consultar tentativas e projetos 3D do próprio cliente
