@@ -278,6 +278,7 @@ async function initializeDatabase() {
   await pool.query(`ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Pendente', 'Em análise', 'Orçamento enviado', 'Novo orçamento enviado', 'Em produção', 'Enviado', 'Concluído', 'Dados por completar', 'Orçamento aceite', 'Orçamento recusado'))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_production_photos (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, image_data BYTEA NOT NULL, image_mime TEXT NOT NULL, image_name TEXT, caption TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS order_project_feedback (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK (decision IN ('advance','changes','decline')), message TEXT NOT NULL DEFAULT '', image_data BYTEA, image_mime TEXT, image_name TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
   await pool.query(`
     INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
@@ -406,6 +407,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
              (reference_image_data IS NOT NULL) AS has_reference_image,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
+             COALESCE((SELECT json_agg(json_build_object('id', f.id, 'decision', f.decision, 'message', f.message, 'has_image', f.image_data IS NOT NULL, 'created_at', f.created_at) ORDER BY f.created_at DESC) FROM order_project_feedback f WHERE f.order_id = orders.id), '[]'::json) AS project_feedback,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders WHERE client_id = $1 AND legacy = FALSE ORDER BY created_at DESC
     `, [req.clientId]);
@@ -414,6 +416,40 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
     console.error('Erro ao consultar encomendas do cliente:', error);
     res.status(500).json({ error: 'Não foi possível consultar as tuas encomendas.' });
   }
+});
+
+
+app.post('/api/client/orders/:id/feedback', requireClient, upload.single('feedbackImage'), async (req, res) => {
+  try {
+    const decision = String(req.body.decision || '').trim();
+    const message = String(req.body.message || '').trim().slice(0, 1500);
+    if (!['advance', 'changes', 'decline'].includes(decision)) return res.status(400).json({ error: 'Seleciona uma das opções de resposta.' });
+    if (decision === 'changes' && message.length < 3) return res.status(400).json({ error: 'Explica brevemente o que pretendes alterar.' });
+    if (req.file && (!isAllowedImage(req.file) || decision !== 'changes')) return res.status(400).json({ error: 'A fotografia só pode ser enviada com um pedido de alteração. Usa JPG, PNG ou WEBP.' });
+    const order = await pool.query('SELECT id FROM orders WHERE id = $1 AND client_id = $2 AND legacy = FALSE', [req.params.id, req.clientId]);
+    if (!order.rowCount) return res.status(404).json({ error: 'Projeto não encontrado.' });
+    const result = await pool.query(`INSERT INTO order_project_feedback (order_id, decision, message, image_data, image_mime, image_name) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, decision, message, created_at, (image_data IS NOT NULL) AS has_image`, [req.params.id, decision, message, req.file?.buffer || null, req.file?.mimetype || null, req.file?.originalname || null]);
+    res.status(201).json({ success: true, feedback: result.rows[0], message: 'Resposta enviada à 3D.Design com sucesso.' });
+  } catch (error) {
+    console.error('Erro ao guardar resposta do cliente ao projeto:', error);
+    res.status(500).json({ error: 'Não foi possível enviar a resposta. Tenta novamente.' });
+  }
+});
+
+app.get('/api/client/project-feedback/:feedbackId/image', requireClient, async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT f.image_data, f.image_mime FROM order_project_feedback f JOIN orders o ON o.id = f.order_id WHERE f.id = $1 AND o.client_id = $2 AND o.legacy = FALSE AND f.image_data IS NOT NULL`, [req.params.feedbackId, req.clientId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Fotografia não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].image_mime); res.setHeader('Cache-Control', 'private, no-store'); res.send(result.rows[0].image_data);
+  } catch (error) { console.error(error); res.status(500).json({ error: 'Não foi possível carregar a fotografia.' }); }
+});
+
+app.get('/api/admin/project-feedback/:feedbackId/image', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT image_data, image_mime FROM order_project_feedback WHERE id = $1 AND image_data IS NOT NULL', [req.params.feedbackId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Fotografia não encontrada.' });
+    res.setHeader('Content-Type', result.rows[0].image_mime); res.setHeader('Cache-Control', 'private, no-store'); res.send(result.rows[0].image_data);
+  } catch (error) { console.error(error); res.status(500).json({ error: 'Não foi possível carregar a fotografia.' }); }
 });
 
 app.get('/api/client/orders/:id/image', requireClient, async (req, res) => {
@@ -600,6 +636,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
              deadline, status, quantity, drive_url, created_at, legacy, quote_options, quote_decision, quote_selected_option, quote_decided_at, quote_rejection_reason,
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
+             COALESCE((SELECT json_agg(json_build_object('id', f.id, 'decision', f.decision, 'message', f.message, 'has_image', f.image_data IS NOT NULL, 'created_at', f.created_at) ORDER BY f.created_at DESC) FROM order_project_feedback f WHERE f.order_id = orders.id), '[]'::json) AS project_feedback,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders
       WHERE legacy = FALSE
