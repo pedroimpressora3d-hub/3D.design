@@ -714,6 +714,31 @@ function renderOrders() {
           }
         });
         detailCell.append(previewHeading, previewStatus, previewInput, previewSave, previewMessage);
+        const model3dHeading = document.createElement('h4');
+        model3dHeading.textContent = 'Modelo 3D interativo (GLB / STL)';
+        model3dHeading.style.margin = '18px 0 8px';
+        const model3dStatus = document.createElement('p');
+        model3dStatus.textContent = order.has_model_3d ? 'Já existe um ficheiro 3D. Podes substituí-lo.' : 'Envia um ficheiro GLB ou STL para o cliente poder rodá-lo e ampliá-lo.';
+        const model3dInput = document.createElement('input');
+        model3dInput.type = 'file'; model3dInput.accept = '.glb,.stl';
+        model3dInput.style.display = 'block'; model3dInput.style.margin = '8px 0';
+        const model3dSave = document.createElement('button');
+        model3dSave.textContent = order.has_model_3d ? 'Substituir ficheiro 3D' : 'Enviar ficheiro 3D';
+        const model3dMessage = document.createElement('p'); model3dMessage.className = 'message';
+        model3dSave.addEventListener('click', async () => {
+          const file = model3dInput.files && model3dInput.files[0];
+          if (!file) { model3dMessage.textContent = 'Seleciona um ficheiro GLB ou STL.'; return; }
+          const form = new FormData(); form.append('model3d', file);
+          model3dSave.disabled = true; model3dMessage.textContent = 'A enviar modelo 3D...';
+          try {
+            await api('/api/admin/orders/' + order.id + '/model-3d', { method: 'POST', body: form });
+            order.has_model_3d = true; model3dStatus.textContent = 'Modelo 3D disponível na área privada do cliente.';
+            model3dSave.textContent = 'Substituir ficheiro 3D'; model3dInput.value = '';
+            model3dMessage.textContent = 'Ficheiro enviado com sucesso.';
+          } catch (error) { model3dMessage.textContent = error.message; }
+          finally { model3dSave.disabled = false; }
+        });
+        detailCell.append(model3dHeading, model3dStatus, model3dInput, model3dSave, model3dMessage);
       }
       const productionPhotosHeading = document.createElement('h4');
         productionPhotosHeading.textContent = 'Fotografias da produção';
