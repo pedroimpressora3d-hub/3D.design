@@ -18,6 +18,12 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024 }
 });
 
+// Os modelos 3D podem ser maiores do que as fotografias.
+const model3dUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 }
+});
+
 const API = 'https://api.meshy.ai/openapi/v2';
 const MAX_USES = 2;
 
@@ -512,7 +518,7 @@ app.get('/api/client/orders/:id/model-3d', requireClient, async (req, res) => {
 });
 
 // ADMIN: carregar ou substituir ficheiro GLB/STL para o cliente
-app.post('/api/admin/orders/:id/model-3d', requireAdmin, upload.single('model3d'), async (req, res) => {
+app.post('/api/admin/orders/:id/model-3d', requireAdmin, model3dUpload.single('model3d'), async (req, res) => {
   try {
     const file = req.file;
     const extension = String(file?.originalname || '').toLowerCase().split('.').pop();
