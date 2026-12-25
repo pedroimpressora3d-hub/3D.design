@@ -226,7 +226,6 @@ async function login() {
       "Acesso autorizado."
     );
 
-    await loadClientOrders();
     if (submitApprovalButton) submitApprovalButton.disabled = !imageInput?.files?.length;
   } catch (error) {
     clientToken = null;
