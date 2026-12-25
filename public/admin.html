@@ -533,7 +533,7 @@ const orderFolderStatuses = {
 function isPriorityOrder(order) {
   if (!order.deadline || ['Enviado', 'Concluído', 'Orçamento recusado'].includes(order.status)) return false;
   const deadlineText = String(order.deadline).slice(0, 10);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(deadlineText)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadlineText)) return false;
   const [year, month, day] = deadlineText.split('-').map(Number);
   const deadlineDay = Date.UTC(year, month - 1, day);
   const now = new Date();
