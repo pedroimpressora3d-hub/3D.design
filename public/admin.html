@@ -598,6 +598,7 @@ function renderOrders() {
         });
         order.status = select.value;
         renderOrderStats();
+        renderOrders();
       } catch (error) {
         alert(error.message);
         select.value = previous;
