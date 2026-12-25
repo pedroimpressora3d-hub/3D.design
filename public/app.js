@@ -575,6 +575,12 @@ async function loadClientOrders() {
         if (latest.message) { const note = document.createElement("p"); note.textContent = latest.message; note.style.cssText = "white-space:pre-wrap;color:#ddd;font-size:13px"; feedbackSection.appendChild(note); }
         if (latest.has_image) { const photo = document.createElement("img"); photo.alt = "Fotografia enviada com o pedido de alteração"; photo.style.cssText = "display:block;max-width:100%;max-height:260px;object-fit:contain;border-radius:8px;margin:8px 0"; const photoResponse = await fetch("/api/client/project-feedback/" + encodeURIComponent(latest.id) + "/image", { headers: authHeaders(), cache: "no-store" }); if (photoResponse.ok) photo.src = URL.createObjectURL(await photoResponse.blob()); feedbackSection.appendChild(photo); }
       }
+      const colorsHeading=document.createElement("strong");colorsHeading.textContent="🎨 Escolhe as cores e quantidades (opcional)";colorsHeading.style.cssText="display:block;margin:14px 0 6px";
+      const colorsIntro=document.createElement("p");colorsIntro.textContent="Podes selecionar várias cores disponíveis e indicar quantas peças pretendes de cada uma.";colorsIntro.style.cssText="font-size:12px;color:#bbb;margin:0 0 8px";
+      const colorsBox=document.createElement("div");colorsBox.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px";
+      const selectedColorInputs=[];
+      try{const colorsResponse=await fetch("/api/client/colors",{headers:authHeaders()});const colorsData=await colorsResponse.json();if(colorsResponse.ok){for(const color of colorsData.colors||[]){const item=document.createElement("label");item.style.cssText="display:flex;align-items:center;gap:8px;padding:9px;border:1px solid #444;border-radius:8px;background:#17191f;font-size:13px";const check=document.createElement("input");check.type="checkbox";check.value=color.id;check.style.width="auto";const name=document.createElement("span");name.textContent=color.name;const quantity=document.createElement("input");quantity.type="number";quantity.min="1";quantity.max="10000";quantity.value="1";quantity.disabled=true;quantity.style.cssText="width:64px;margin-left:auto;padding:6px";check.addEventListener("change",()=>{quantity.disabled=!check.checked;});item.append(check,name,quantity);colorsBox.appendChild(item);selectedColorInputs.push({check,quantity,id:color.id});}}}catch(error){colorsIntro.textContent="Não foi possível carregar as cores. Atualiza a página e tenta novamente.";}
+      if(!selectedColorInputs.length)colorsIntro.textContent="De momento não existem cores disponíveis para escolha.";
       const decisionLabel = document.createElement("label"); decisionLabel.textContent = "A tua decisão"; decisionLabel.style.cssText = "display:block;font-size:13px;margin:8px 0 5px;font-weight:600";
       const decisionSelect = document.createElement("select"); decisionSelect.style.cssText = "width:100%;padding:11px;border-radius:8px;background:#17191f;color:#fff;border:1px solid #555";
       decisionSelect.innerHTML = '<option value="advance">Quero avançar com este projeto</option><option value="changes">Quero alterar alguma coisa</option><option value="decline">Não pretendo avançar</option>';
@@ -587,12 +593,12 @@ async function loadClientOrders() {
       const feedbackStatus = document.createElement("p"); feedbackStatus.style.cssText = "font-size:13px;margin:9px 0 0;color:#a7e8b0";
       sendFeedback.addEventListener("click", async () => {
         if (decisionSelect.value === "changes" && messageInput.value.trim().length < 3) { feedbackStatus.textContent = "Explica brevemente o que pretendes alterar."; return; }
-        const form = new FormData(); form.append("decision", decisionSelect.value); form.append("message", messageInput.value.trim()); if (imageInput.files && imageInput.files[0]) form.append("feedbackImage", imageInput.files[0]);
+        const form = new FormData(); form.append("decision", decisionSelect.value); form.append("message", messageInput.value.trim()); form.append("selectedColors", JSON.stringify(selectedColorInputs.filter(x=>x.check.checked).map(x=>({id:Number(x.id),quantity:Number(x.quantity.value)})))); if (imageInput.files && imageInput.files[0]) form.append("feedbackImage", imageInput.files[0]);
         sendFeedback.disabled = true; feedbackStatus.textContent = "A enviar a tua resposta...";
         try { const response = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/feedback", { method:"POST", headers:authHeaders(), body:form }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "Não foi possível enviar a resposta."); feedbackStatus.textContent = "Resposta enviada com sucesso. A 3D.Design já pode consultar a tua decisão."; await loadClientOrders(); }
         catch (error) { feedbackStatus.textContent = error.message; sendFeedback.disabled = false; }
       });
-      feedbackSection.append(decisionLabel, decisionSelect, messageInput, imageLabel, imageInput, sendFeedback, feedbackStatus);
+      feedbackSection.append(colorsHeading, colorsIntro, colorsBox, decisionLabel, decisionSelect, messageInput, imageLabel, imageInput, sendFeedback, feedbackStatus);
       card.appendChild(feedbackSection);
       container.appendChild(card);
     }

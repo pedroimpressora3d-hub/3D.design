@@ -116,6 +116,7 @@
       <button type="button" data-admin-target="codesSection"><span class="menu-icon">🔑</span> Criar código</button>
       <button type="button" data-admin-target="clientsSection"><span class="menu-icon">👥</span> Clientes</button>
       <button type="button" data-admin-target="calculatorSection"><span class="menu-icon">🧮</span> Calculadora</button>
+      <button type="button" data-admin-target="colorsSection"><span class="menu-icon">🎨</span> Cores disponíveis</button>
     </nav>
     <div class="admin-section" id="codesSection">
     <div class="panel">
@@ -130,6 +131,9 @@
       <div class="message" id="createMessage"></div>
     </div>
 
+    </div>
+    <div class="admin-section" id="colorsSection">
+      <div class="panel"><h2>Cores disponíveis</h2><p>Adiciona ou remove as cores que os clientes podem escolher nos seus projetos.</p><label for="newAvailableColor">Nova cor</label><input id="newAvailableColor" maxlength="50" placeholder="Ex.: Azul-claro"><button type="button" id="addAvailableColorButton">Adicionar cor</button><div class="message" id="availableColorsMessage"></div><div id="availableColorsList" style="margin-top:14px"></div></div>
     </div>
     <div class="panel admin-section" id="manualOrderPanel">
       <h2>+ Criar encomenda manual</h2>
@@ -332,6 +336,9 @@ $('manualOrderShareButton').addEventListener('click', async () => {
   catch(error) { if (error.name !== 'AbortError') $('manualOrderMessage').textContent = 'Não foi possível partilhar.'; }
 });
 
+async function refreshAvailableColors(){const list=$('availableColorsList');if(!list)return;list.textContent='A carregar cores...';try{const data=await api('/api/admin/colors');list.innerHTML='';if(!data.colors.length){list.textContent='Ainda não existem cores. Adiciona a primeira acima.';return;}for(const color of data.colors){const item=document.createElement('div');item.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:10px;margin:6px 0;background:#101114;border:1px solid #34363e;border-radius:8px';const name=document.createElement('strong');name.textContent=color.name;const del=document.createElement('button');del.textContent='Remover';del.className='danger';del.style.width='auto';del.addEventListener('click',async()=>{if(!confirm('Remover '+color.name+'? As escolhas anteriores serão mantidas.'))return;try{await api('/api/admin/colors/'+color.id,{method:'DELETE'});await refreshAvailableColors();}catch(e){$('availableColorsMessage').textContent=e.message;}});item.append(name,del);list.appendChild(item);}}catch(e){list.textContent=e.message;}}
+document.querySelector('[data-admin-target="colorsSection"]')?.addEventListener('click',refreshAvailableColors);
+$('addAvailableColorButton').addEventListener('click',async()=>{const input=$('newAvailableColor'),name=input.value.trim();if(!name){$('availableColorsMessage').textContent='Escreve o nome da cor.';return;}try{await api('/api/admin/colors',{method:'POST',body:JSON.stringify({name})});input.value='';$('availableColorsMessage').textContent='Cor adicionada.';await refreshAvailableColors();}catch(e){$('availableColorsMessage').textContent=e.message;}});
 $('loginButton').addEventListener('click', async () => {
   adminSecret = $('adminSecret').value;
 
@@ -831,6 +838,7 @@ function renderOrders() {
           const wrap = document.createElement('div'); wrap.style.cssText = 'padding:12px;margin:8px 0;background:#17191f;border:1px solid #444;border-radius:8px';
           const title = document.createElement('strong'); title.textContent = (feedbackLabels[entry.decision] || entry.decision) + ' — ' + new Date(entry.created_at).toLocaleString('pt-PT');
           const note = document.createElement('p'); note.textContent = entry.message || 'Sem mensagem adicional.'; note.style.cssText = 'white-space:pre-wrap;color:#ddd;margin:8px 0'; wrap.append(title, note);
+          if(Array.isArray(entry.selected_colors)&&entry.selected_colors.length){const chosen=document.createElement('p');chosen.textContent='Cores escolhidas: '+entry.selected_colors.map(c=>c.name+' ('+c.quantity+')').join(', ');chosen.style.cssText='color:#a7e8b0;margin:6px 0;font-size:13px';wrap.appendChild(chosen);}
           if (entry.has_image) { const image = document.createElement('img'); image.alt = 'Fotografia enviada pelo cliente para alteração do projeto'; image.style.cssText = 'display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;margin-top:8px'; try { const imageResponse = await fetch('/api/admin/project-feedback/' + encodeURIComponent(entry.id) + '/image', { headers: { 'X-Admin-Secret': adminSecret }, cache: 'no-store' }); if (imageResponse.ok) image.src = URL.createObjectURL(await imageResponse.blob()); else image.alt = 'Fotografia não disponível.'; } catch { image.alt = 'Não foi possível carregar a fotografia.'; } wrap.appendChild(image); }
           detailCell.appendChild(wrap);
         }
@@ -953,7 +961,7 @@ function renderOrders() {
       const whatsappButton = document.createElement('button');
       whatsappButton.textContent = 'WhatsApp';
       whatsappButton.style.marginLeft = '6px';
-      whatsappButton.addEventListener('click', () => {
+      whatsappButton.addEventListener('click', async () => {
         const existing = body.querySelector('[data-status-whatsapp-for="' + order.id + '"]');
         if (existing) { existing.remove(); return; }
         const whatsappRow = document.createElement('tr');
@@ -976,12 +984,15 @@ function renderOrders() {
           'Enviado': 'Temos uma ótima notícia! 😊\n\nA sua encomenda já foi enviada e está a caminho! 📦🚚\n\nEsperamos que goste do resultado e que a sua peça chegue até si em segurança. Se precisar de alguma informação, estamos sempre disponíveis.',
           'Concluído': 'A sua encomenda está concluída! Vamos entrar em contacto para combinar os detalhes da entrega.'
         };
+        const colorData = await api('/api/admin/colors').catch(() => ({colors:[]}));
+        const colorText = colorData.colors.map(c => '• '+c.name).join('\\n');
         const textarea = document.createElement('textarea');
         textarea.value = 'Olá, ' + ((order.customer_name || '').trim() || 'cliente') + '! 😊\\n\\n' +
           (order.status === 'Enviado'
             ? templates[order.status]
             : 'Relativamente ao projeto *' + (order.project_name || 'a sua encomenda') + '*:\\n\\n' +
               (templates[order.status] || 'Temos uma atualização sobre a sua encomenda.')) +
+          (colorText ? '\\n\\n🎨 *Cores disponíveis:*\\n' + colorText + '\\n\\nPode escolher várias cores e indicar a quantidade de cada uma na sua área de cliente.' : '') +
           '\\n\\nObrigado pela confiança na *3D.Design*! ❤️\\n✨ _Peças únicas, criadas especialmente para si._';
         textarea.rows = 7;
         textarea.style.width = '100%';
