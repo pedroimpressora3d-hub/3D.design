@@ -1010,15 +1010,11 @@ app.delete('/api/admin/codes/:id', requireAdmin, async (req, res) => {
       await db.query('ROLLBACK');
       return res.status(404).json({ error: 'Código não encontrado.' });
     }
-    const orders = await db.query('SELECT COUNT(*)::int AS total FROM orders WHERE client_id = $1', [req.params.id]);
-    if (orders.rows[0].total > 0) {
-      await db.query('ROLLBACK');
-      return res.status(409).json({ error: 'Este código tem encomendas associadas. Apaga primeiro essas encomendas no histórico.' });
-    }
+    const orders = await db.query('DELETE FROM orders WHERE client_id = $1 RETURNING id', [req.params.id]);
     await db.query('DELETE FROM client_tasks WHERE client_id = $1', [req.params.id]);
     await db.query('DELETE FROM clients WHERE id = $1', [req.params.id]);
     await db.query('COMMIT');
-    res.json({ success: true });
+    res.json({ success: true, deletedOrders: orders.rowCount });
   } catch (error) {
     await db.query('ROLLBACK').catch(() => {});
     console.error(error);
