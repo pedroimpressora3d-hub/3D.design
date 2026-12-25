@@ -551,7 +551,7 @@ app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.single('referen
     const notes = String(req.body.notes || '').trim().slice(0, 2000);
     const quantity = Number(req.body.quantity || 1);
     const deadline = String(req.body.deadline || '').trim();
-    const referenceFile = req.files?.referenceImage?.[0];
+    const referenceFile = req.file;
     if (!isAllowedImage(referenceFile)) return res.status(400).json({ error: 'A fotografia original não é uma imagem JPG, PNG ou WEBP válida.' });
     if (!name || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !project) return res.status(400).json({ error: 'Preenche nome, contacto, email e nome do projeto.' });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return res.status(400).json({ error: 'Quantidade inválida.' });
