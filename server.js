@@ -295,6 +295,8 @@ async function initializeDatabase() {
   await pool.query(`CREATE TABLE IF NOT EXISTS order_status_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_production_photos (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, image_data BYTEA NOT NULL, image_mime TEXT NOT NULL, image_name TEXT, caption TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS order_project_feedback (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK (decision IN ('advance','changes','decline')), message TEXT NOT NULL DEFAULT '', image_data BYTEA, image_mime TEXT, image_name TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`ALTER TABLE order_project_feedback ADD COLUMN IF NOT EXISTS selected_colors JSONB NOT NULL DEFAULT '[]'::jsonb`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS available_colors (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE, active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`INSERT INTO order_status_history (order_id, status, changed_at) SELECT o.id, o.status, o.created_at FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)`);
   await pool.query(`
     INSERT INTO orders (client_id, code_label, task_id, project_name, customer_name,
@@ -424,7 +426,7 @@ app.get('/api/client/orders', requireClient, async (req, res) => {
              (model_preview_image_data IS NOT NULL) AS has_model_preview_image,
              (model_3d_data IS NOT NULL) AS has_model_3d,
              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'caption', p.caption, 'created_at', p.created_at) ORDER BY p.created_at DESC) FROM order_production_photos p WHERE p.order_id = orders.id), '[]'::json) AS production_photos,
-             COALESCE((SELECT json_agg(json_build_object('id', f.id, 'decision', f.decision, 'message', f.message, 'has_image', f.image_data IS NOT NULL, 'created_at', f.created_at) ORDER BY f.created_at DESC) FROM order_project_feedback f WHERE f.order_id = orders.id), '[]'::json) AS project_feedback,
+             COALESCE((SELECT json_agg(json_build_object('id', f.id, 'decision', f.decision, 'message', f.message, 'selected_colors', f.selected_colors, 'has_image', f.image_data IS NOT NULL, 'created_at', f.created_at) ORDER BY f.created_at DESC) FROM order_project_feedback f WHERE f.order_id = orders.id), '[]'::json) AS project_feedback,
              COALESCE((SELECT json_agg(json_build_object('status', h.status, 'changed_at', h.changed_at) ORDER BY h.changed_at ASC) FROM order_status_history h WHERE h.order_id = orders.id), '[]'::json) AS status_history
       FROM orders WHERE client_id = $1 AND legacy = FALSE ORDER BY created_at DESC
     `, [req.clientId]);
@@ -440,12 +442,18 @@ app.post('/api/client/orders/:id/feedback', requireClient, upload.single('feedba
   try {
     const decision = String(req.body.decision || '').trim();
     const message = String(req.body.message || '').trim().slice(0, 1500);
+    let selectedColors=[];
+    try{selectedColors=JSON.parse(String(req.body.selectedColors||'[]'));}catch{return res.status(400).json({error:'A seleção de cores é inválida.'});}
+    if(!Array.isArray(selectedColors)||selectedColors.length>30)return res.status(400).json({error:'Seleciona no máximo 30 cores.'});
+    if(selectedColors.some(x=>!Number.isInteger(Number(x.id))||!Number.isInteger(Number(x.quantity))||Number(x.quantity)<1||Number(x.quantity)>10000))return res.status(400).json({error:'Confirma as quantidades de cada cor.'});
+    const colorIds=[...new Set(selectedColors.map(x=>Number(x.id)))];
+    if(colorIds.length){const valid=await pool.query('SELECT id,name FROM available_colors WHERE active=TRUE AND id=ANY($1::int[])',[colorIds]);if(valid.rowCount!==colorIds.length)return res.status(400).json({error:'Uma das cores selecionadas já não está disponível. Atualiza a página.'});selectedColors=selectedColors.map(x=>({id:Number(x.id),name:valid.rows.find(c=>c.id===Number(x.id)).name,quantity:Number(x.quantity)}));}
     if (!['advance', 'changes', 'decline'].includes(decision)) return res.status(400).json({ error: 'Seleciona uma das opções de resposta.' });
     if (decision === 'changes' && message.length < 3) return res.status(400).json({ error: 'Explica brevemente o que pretendes alterar.' });
     if (req.file && (!isAllowedImage(req.file) || decision !== 'changes')) return res.status(400).json({ error: 'A fotografia só pode ser enviada com um pedido de alteração. Usa JPG, PNG ou WEBP.' });
     const order = await pool.query('SELECT id FROM orders WHERE id = $1 AND client_id = $2 AND legacy = FALSE', [req.params.id, req.clientId]);
     if (!order.rowCount) return res.status(404).json({ error: 'Projeto não encontrado.' });
-    const result = await pool.query(`INSERT INTO order_project_feedback (order_id, decision, message, image_data, image_mime, image_name) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, decision, message, created_at, (image_data IS NOT NULL) AS has_image`, [req.params.id, decision, message, req.file?.buffer || null, req.file?.mimetype || null, req.file?.originalname || null]);
+    const result = await pool.query(`INSERT INTO order_project_feedback (order_id,decision,message,selected_colors,image_data,image_mime,image_name) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7) RETURNING id,decision,message,selected_colors,created_at,(image_data IS NOT NULL) AS has_image`, [req.params.id, decision, message, JSON.stringify(selectedColors), req.file?.buffer || null, req.file?.mimetype || null, req.file?.originalname || null]);
     res.status(201).json({ success: true, feedback: result.rows[0], message: 'Resposta enviada à 3D.Design com sucesso.' });
   } catch (error) {
     console.error('Erro ao guardar resposta do cliente ao projeto:', error);
@@ -540,6 +548,10 @@ app.post('/api/admin/orders/:id/model-3d', requireAdmin, model3dUpload.single('m
 });
 
 // ADMIN: criar encomenda manual com fotografia original e pré-visualização do modelo preparado pela 3D.Design
+app.get('/api/admin/colors',requireAdmin,async(req,res)=>{try{const r=await pool.query('SELECT id,name,active FROM available_colors ORDER BY name');res.json({colors:r.rows});}catch(e){console.error(e);res.status(500).json({error:'Não foi possível carregar as cores.'});}});
+app.post('/api/admin/colors',requireAdmin,async(req,res)=>{try{const name=String(req.body.name||'').trim().slice(0,50);if(!name)return res.status(400).json({error:'Indica o nome da cor.'});const r=await pool.query('INSERT INTO available_colors(name) VALUES($1) ON CONFLICT(name) DO UPDATE SET active=TRUE RETURNING id,name,active',[name]);res.status(201).json({color:r.rows[0]});}catch(e){console.error(e);res.status(500).json({error:'Não foi possível adicionar a cor.'});}});
+app.delete('/api/admin/colors/:id',requireAdmin,async(req,res)=>{try{const r=await pool.query('DELETE FROM available_colors WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'Cor não encontrada.'});res.json({success:true});}catch(e){console.error(e);res.status(500).json({error:'Não foi possível remover a cor.'});}});
+app.get('/api/client/colors',requireClient,async(req,res)=>{try{const r=await pool.query('SELECT id,name FROM available_colors WHERE active=TRUE ORDER BY name');res.json({colors:r.rows});}catch(e){console.error(e);res.status(500).json({error:'Não foi possível carregar as cores.'});}});
 app.post('/api/admin/manual-orders', requireAdmin, model3dUpload.single('referenceImage'), async (req, res) => {
   let db;
   try {
