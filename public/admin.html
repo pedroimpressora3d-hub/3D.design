@@ -424,7 +424,7 @@ async function refreshClients() {
       deleteCodeButton.className = 'danger';
       deleteCodeButton.style.marginLeft = '6px';
       deleteCodeButton.addEventListener('click', async () => {
-        if (!confirm('Queres apagar definitivamente o código ' + (client.code_label || client.id) + '? Só será possível se não tiver encomendas associadas.')) return;
+        if (!confirm('ATENÇÃO: apagar definitivamente o código ' + (client.code_label || client.id) + ' e TODAS as encomendas, fotografias, respostas e ficheiros 3D associados? Esta ação não pode ser anulada.')) return;
         try {
           await api('/api/admin/codes/' + client.id, { method: 'DELETE' });
           await refreshClients();
