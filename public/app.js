@@ -13,6 +13,21 @@ const accessMessage = $("accessMessage");
 const accessStatus = $("accessStatus");
 const workspace = $("workspace");
 
+function showClientView(viewId) {
+  document.querySelectorAll(".client-view").forEach(view => {
+    view.classList.toggle("active", view.id === viewId);
+  });
+  document.querySelectorAll("[data-client-target]").forEach(button => {
+    const active = button.dataset.clientTarget === viewId;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+  if (viewId === "clientOrdersView") loadClientOrders();
+}
+document.querySelectorAll("[data-client-target]").forEach(button => {
+  button.addEventListener("click", () => showClientView(button.dataset.clientTarget));
+});
+
 const imageInput = $("imageInput");
 const preview = $("preview");
 const previewWrap = $("previewWrap");
@@ -204,6 +219,7 @@ async function login() {
 
     $("accessPanel")?.classList.add("hidden");
     workspace?.classList.remove("hidden");
+    showClientView("clientOrdersView");
 
     showMessage(
       accessMessage,
