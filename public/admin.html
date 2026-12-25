@@ -691,6 +691,19 @@ function renderOrders() {
       } else {
         const p = document.createElement('p'); p.textContent = 'Ainda sem histórico de alterações.'; detailCell.appendChild(p);
       }
+
+      const feedbackEntries = Array.isArray(order.project_feedback) ? order.project_feedback : [];
+      const feedbackHeading = document.createElement('h4'); feedbackHeading.textContent = 'Respostas do cliente ao projeto'; feedbackHeading.style.margin = '18px 0 8px'; detailCell.appendChild(feedbackHeading);
+      if (feedbackEntries.length) {
+        const feedbackLabels = { advance: 'Quer avançar', changes: 'Solicitou alterações', decline: 'Não pretende avançar' };
+        for (const entry of feedbackEntries) {
+          const wrap = document.createElement('div'); wrap.style.cssText = 'padding:12px;margin:8px 0;background:#17191f;border:1px solid #444;border-radius:8px';
+          const title = document.createElement('strong'); title.textContent = (feedbackLabels[entry.decision] || entry.decision) + ' — ' + new Date(entry.created_at).toLocaleString('pt-PT');
+          const note = document.createElement('p'); note.textContent = entry.message || 'Sem mensagem adicional.'; note.style.cssText = 'white-space:pre-wrap;color:#ddd;margin:8px 0'; wrap.append(title, note);
+          if (entry.has_image) { const image = document.createElement('img'); image.alt = 'Fotografia enviada pelo cliente para alteração do projeto'; image.style.cssText = 'display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;margin-top:8px'; try { const imageResponse = await fetch('/api/admin/project-feedback/' + encodeURIComponent(entry.id) + '/image', { headers: { 'X-Admin-Secret': adminSecret }, cache: 'no-store' }); if (imageResponse.ok) image.src = URL.createObjectURL(await imageResponse.blob()); else image.alt = 'Fotografia não disponível.'; } catch { image.alt = 'Não foi possível carregar a fotografia.'; } wrap.appendChild(image); }
+          detailCell.appendChild(wrap);
+        }
+      } else { const noFeedback = document.createElement('p'); noFeedback.textContent = 'O cliente ainda não respondeu ao projeto.'; detailCell.appendChild(noFeedback); }
       const lines = [
         'Email: ' + (order.customer_email || 'Por preencher'),
         'Telefone: ' + (order.customer_phone || 'Por preencher'),
