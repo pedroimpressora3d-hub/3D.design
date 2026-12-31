@@ -211,7 +211,12 @@
             <label>Contacto<input id="customerPhone" type="tel" autocomplete="tel" required></label>
             <label>Email<input id="customerEmail" type="email" autocomplete="email" required></label>
             <label>O que pretendes criar?<input id="projectName" type="text" maxlength="160" placeholder="Ex.: Figura personalizada, suporte, decoração..." required></label>
-            <label>Número de unidades<input id="quantity" type="number" min="1" max="10000" step="1" value="1" required></label>
+            <div class="request-colors">
+              <h4>Cores e quantidades</h4>
+              <p>Seleciona as cores pretendidas e indica quantas peças queres de cada cor.</p>
+              <div id="newRequestColors"><span>A carregar cores disponíveis...</span></div>
+            </div>
+            <label>Número total de unidades<input id="quantity" type="number" min="1" max="10000" step="1" value="1" readonly></label>
             <label>Prazo pretendido<input id="deadline" type="date" min="" required></label>
             <label>Observações<textarea id="customerNotes" rows="3" placeholder="Tamanho, cores, detalhes ou outros pedidos (opcional)"></textarea></label>
             <button class="generate" id="submitApproval" type="button" disabled>Enviar pedido à 3D.Design <span class="arrow">→</span></button>
