@@ -14,6 +14,7 @@ function doPost(e) {
     const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
     if (data.secret !== secret) throw new Error("Pedido não autorizado.");
 
+    if (data.action === "new_order") return sendNewOrder(data);
     if (data.action === "send_quote") return sendQuoteEmail(data);
     if (data.action === "send_status") return sendStatusEmail(data);
     if (data.action === "start_upload") return startChunkedUpload(data);
@@ -211,7 +212,7 @@ function finalizeChunkedUpload(data) {
     to: NOTIFY_EMAIL,
     subject: "Nova encomenda - " + customer.name,
     body: orderInfo + "\n\nPasta Google Drive:\n" + folderUrl,
-    attachments: [pdf]
+    attachments: [pdf].concat(attachmentBlobs)
   });
 
   MailApp.sendEmail({
@@ -252,6 +253,7 @@ function saveOrder(data) {
   const clientId = String(data.clientId || "cliente").replace(/[^a-zA-Z0-9_-]/g, "");
   const folder = mainFolder.createFolder(date + "_Cliente_" + clientId);
   const savedFiles = [];
+  const attachmentBlobs = [];
 
   data.files.forEach(function(file) {
     if (!file.name || !file.base64) return;
@@ -259,6 +261,7 @@ function saveOrder(data) {
     const bytes = Utilities.base64Decode(file.base64);
     const blob = Utilities.newBlob(bytes, file.mimeType || "application/octet-stream", safeName);
     savedFiles.push(folder.createFile(blob).getName());
+    attachmentBlobs.push(blob);
   });
   if (!savedFiles.length) throw new Error("Não foi possível guardar os ficheiros.");
 
@@ -314,6 +317,16 @@ function saveOrder(data) {
       "Obrigado pela confiança!\n3D.Design"
   });
   return jsonResponse({ success: true, message: "Encomenda guardada e emails enviados.", folderUrl: folderUrl });
+}
+
+// NOVO PEDIDO INICIAL: validar os dados e reutilizar o envio com anexo
+function sendNewOrder(data) {
+  if (!Array.isArray(data.files) || data.files.length !== 1) throw new Error("É necessária uma fotografia do projeto.");
+  const file = data.files[0];
+  if (!file.name || !file.base64 || !/^image\/(jpeg|png|webp)$/.test(file.mimeType || "")) {
+    throw new Error("A fotografia recebida não é válida.");
+  }
+  return saveOrder(data);
 }
 
 // ENVIAR AS TRÊS PROPOSTAS DE ORÇAMENTO
