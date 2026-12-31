@@ -117,7 +117,17 @@
       <button type="button" data-admin-target="clientsSection"><span class="menu-icon">👥</span> Clientes</button>
       <button type="button" data-admin-target="calculatorSection"><span class="menu-icon">🧮</span> Calculadora</button>
       <button type="button" data-admin-target="colorsSection"><span class="menu-icon">🎨</span> Cores disponíveis</button>
+      <button type="button" data-admin-target="resetSection"><span class="menu-icon">♻️</span> Reiniciar aplicação</button>
     </nav>
+    <div class="admin-section" id="resetSection">
+      <div class="panel">
+        <h2>Reiniciar aplicação</h2>
+        <p>Esta operação apaga definitivamente todos os clientes, códigos, encomendas, fotografias e modelos guardados na base de dados, histórico, tarefas e cores disponíveis. A estrutura da aplicação mantém-se.</p>
+        <p><strong>Esta ação não pode ser anulada.</strong> Os ficheiros copiados separadamente para o Google Drive não são apagados por esta operação.</p>
+        <button type="button" class="danger" id="resetApplicationButton">Apagar todos os dados</button>
+        <div class="message" id="resetApplicationMessage" role="status"></div>
+      </div>
+    </div>
     <div class="admin-section" id="codesSection">
     <div class="panel">
       <h2>Criar código de cliente</h2>
@@ -1197,6 +1207,28 @@ $('copyCalcQuote').addEventListener('click', async () => {
   }
 });
 calculatePrintCost();
+
+$('resetApplicationButton').addEventListener('click', async () => {
+  if (!confirm('ATENÇÃO: vais apagar TODOS os clientes, códigos, encomendas, fotografias, modelos 3D, histórico, tarefas e cores da base de dados. Queres continuar?')) return;
+  const confirmation = prompt('Para confirmar definitivamente, escreve APAGAR TUDO:');
+  if (confirmation !== 'APAGAR TUDO') {
+    $('resetApplicationMessage').textContent = 'Operação cancelada. Não foi apagado nada.';
+    return;
+  }
+  const button = $('resetApplicationButton');
+  button.disabled = true;
+  $('resetApplicationMessage').textContent = 'A apagar os dados...';
+  try {
+    const result = await api('/api/admin/reset-data', { method: 'POST' });
+    $('resetApplicationMessage').textContent = result.message + ' Podes começar de novo.';
+    await refreshClients();
+    await refreshOrders();
+  } catch (error) {
+    $('resetApplicationMessage').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $('refreshButton').addEventListener('click', refreshClients);
 $('refreshOrdersButton').addEventListener('click', refreshOrders);
