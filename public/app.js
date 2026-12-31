@@ -594,6 +594,23 @@ async function loadClientOrders() {
       const imagePreviewName = document.createElement("p"); imagePreviewName.style.cssText = "font-size:12px;color:#bbb;margin:8px 0";
       const removeFeedbackImage = document.createElement("button"); removeFeedbackImage.type = "button"; removeFeedbackImage.textContent = "Remover fotografia"; removeFeedbackImage.style.cssText = "padding:7px 10px;border:1px solid #666;border-radius:7px;background:transparent;color:#eee;cursor:pointer";
       imagePreviewWrap.append(imagePreview, imagePreviewName, removeFeedbackImage);
+      imagePreview.title = "Clica para ampliar a fotografia";
+      imagePreview.style.cursor = "zoom-in";
+      imagePreview.addEventListener("click", () => {
+        if (!feedbackImagePreviewUrl) return;
+        const overlay = document.createElement("div");
+        overlay.style.cssText = "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.92);cursor:zoom-out";
+        const enlarged = document.createElement("img");
+        enlarged.src = feedbackImagePreviewUrl;
+        enlarged.alt = "Fotografia de referência ampliada";
+        enlarged.style.cssText = "display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:8px";
+        const close = () => overlay.remove();
+        overlay.addEventListener("click", close);
+        overlay.appendChild(enlarged);
+        document.body.appendChild(overlay);
+        const onKey = event => { if (event.key === "Escape") { close(); document.removeEventListener("keydown", onKey); } };
+        document.addEventListener("keydown", onKey);
+      });
       let feedbackImagePreviewUrl = null;
       const clearFeedbackImagePreview = () => { if (feedbackImagePreviewUrl) URL.revokeObjectURL(feedbackImagePreviewUrl); feedbackImagePreviewUrl = null; imagePreview.removeAttribute("src"); imagePreviewName.textContent = ""; imagePreviewWrap.hidden = true; };
       imageInput.addEventListener("change", () => {
