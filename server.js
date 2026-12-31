@@ -736,6 +736,7 @@ app.post('/api/client/orders', requireClient, upload.single('referenceImage'), a
     if (validColors.rowCount !== colorIds.length) return res.status(400).json({ error: "Uma das cores selecionadas já não está disponível. Atualiza a página." });
     selectedColors = selectedColors.map(x => ({ name: validColors.rows.find(c => c.id === Number(x.id)).name, quantity: Number(x.quantity) }));
     customer.quantity = selectedColors.reduce((sum, x) => sum + x.quantity, 0);
+    if (customer.quantity > 10000) return res.status(400).json({ error: "A quantidade total não pode ultrapassar 10000 unidades." });
     customer.notes = [customer.notes, "Cores e quantidades: " + selectedColors.map(x => x.name + " — " + x.quantity).join("; ")].filter(Boolean).join("\\n\\n");
     if (!customer.name || !customer.phone || !customer.email || !customer.projectName || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email, nome do projeto e prazo pretendido.' });
