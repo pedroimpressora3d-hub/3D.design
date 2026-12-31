@@ -687,6 +687,33 @@ app.get('/api/client/generations/:id/image', requireClient, async (req, res) => 
   }
 });
 
+// ADMIN: reiniciar os dados operacionais da aplicação (mantém a estrutura das tabelas)
+app.post('/api/admin/reset-data', requireAdmin, async (_req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`
+      TRUNCATE TABLE
+        order_project_feedback,
+        order_production_photos,
+        order_status_history,
+        orders,
+        client_tasks,
+        clients,
+        available_colors
+      RESTART IDENTITY CASCADE
+    `);
+    await client.query('COMMIT');
+    res.json({ success: true, message: 'Dados da aplicação apagados com sucesso.' });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Erro ao reiniciar dados da aplicação:', error);
+    res.status(500).json({ error: 'Não foi possível apagar os dados. Nenhuma alteração foi confirmada.' });
+  } finally {
+    client.release();
+  }
+});
+
 // ADMIN: consultar histórico de encomendas
 app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   try {
