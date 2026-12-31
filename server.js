@@ -725,6 +725,18 @@ app.post('/api/client/orders', requireClient, upload.single('referenceImage'), a
       deadline: String(req.body.deadline || '').trim(),
       quantity: Number(req.body.quantity || 1)
     };
+    let selectedColors = [];
+    try { selectedColors = JSON.parse(String(req.body.selectedColors || "[]")); } catch { return res.status(400).json({ error: "A seleção de cores é inválida." }); }
+    if (!Array.isArray(selectedColors) || selectedColors.length < 1 || selectedColors.length > 30 || selectedColors.some(x => !Number.isInteger(Number(x.id)) || !Number.isInteger(Number(x.quantity)) || Number(x.quantity) < 1 || Number(x.quantity) > 10000)) {
+      return res.status(400).json({ error: "Seleciona pelo menos uma cor e indica uma quantidade válida para cada cor." });
+    }
+    const colorIds = [...new Set(selectedColors.map(x => Number(x.id)))];
+    if (colorIds.length !== selectedColors.length) return res.status(400).json({ error: "Não repitas a mesma cor." });
+    const validColors = await pool.query("SELECT id,name FROM available_colors WHERE active=TRUE AND id=ANY($1::int[])", [colorIds]);
+    if (validColors.rowCount !== colorIds.length) return res.status(400).json({ error: "Uma das cores selecionadas já não está disponível. Atualiza a página." });
+    selectedColors = selectedColors.map(x => ({ name: validColors.rows.find(c => c.id === Number(x.id)).name, quantity: Number(x.quantity) }));
+    customer.quantity = selectedColors.reduce((sum, x) => sum + x.quantity, 0);
+    customer.notes = [customer.notes, "Cores e quantidades: " + selectedColors.map(x => x.name + " — " + x.quantity).join("; ")].filter(Boolean).join("\\n\\n");
     if (!customer.name || !customer.phone || !customer.email || !customer.projectName || !customer.deadline) {
       return res.status(400).json({ error: 'Preenche nome, contacto, email, nome do projeto e prazo pretendido.' });
     }
