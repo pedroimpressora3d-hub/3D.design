@@ -95,7 +95,9 @@ async function loadNewRequestColors() {
     newRequestColors.textContent = "Não foi possível carregar as cores. Atualiza a página e tenta novamente.";
   }
 }
-loadNewRequestColors();
+document.querySelectorAll('[data-client-target="newRequestView"]').forEach(button => {
+  button.addEventListener("click", () => loadNewRequestColors());
+});
 
 const deadlineInput = $("deadline");
 
