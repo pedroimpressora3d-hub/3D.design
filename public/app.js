@@ -799,6 +799,28 @@ imageInput?.addEventListener("change", () => {
   showSelectedImage(imageInput.files[0]);
 });
 
+preview?.addEventListener("click", () => {
+  if (!preview.src || !preview.src.startsWith("blob:")) return;
+  const overlay = document.createElement("div");
+  overlay.className = "client-photo-lightbox";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.94);cursor:zoom-out";
+  const enlarged = document.createElement("img");
+  enlarged.src = preview.src;
+  enlarged.alt = "Pré-visualização ampliada da fotografia que será enviada";
+  enlarged.style.cssText = "display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;box-shadow:0 12px 50px rgba(0,0,0,.5)";
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = event => { if (event.key === "Escape") close(); };
+  overlay.addEventListener("click", close);
+  enlarged.addEventListener("click", event => event.stopPropagation());
+  overlay.appendChild(enlarged);
+  document.body.appendChild(overlay);
+  document.addEventListener("keydown", onKey);
+});
+preview && (preview.style.cursor = "zoom-in");
+
 removeImage?.addEventListener("click", () => {
   imageInput.value = "";
   preview.src = "";
