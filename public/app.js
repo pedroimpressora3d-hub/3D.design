@@ -59,6 +59,44 @@ const fileSize = $("fileSize");
 const removeImage = $("removeImage");
 const generateButton = $("generate");
 const submitApprovalButton = $("submitApproval");
+
+const newRequestColors = $("newRequestColors");
+const requestColorSelections = [];
+async function loadNewRequestColors() {
+  if (!newRequestColors) return;
+  try {
+    const response = await fetch("/api/client/colors", { headers: authHeaders() });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Não foi possível carregar as cores.");
+    newRequestColors.innerHTML = "";
+    requestColorSelections.length = 0;
+    for (const color of data.colors || []) {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px;margin:7px 0;border:1px solid #444;border-radius:9px;background:#17191f";
+      const check = document.createElement("input");
+      check.type = "checkbox"; check.style.width = "auto";
+      const name = document.createElement("strong"); name.textContent = color.name;
+      const qty = document.createElement("input");
+      qty.type = "number"; qty.min = "1"; qty.max = "10000"; qty.step = "1"; qty.value = "1"; qty.disabled = true;
+      qty.setAttribute("aria-label", "Quantidade de " + color.name);
+      qty.style.cssText = "width:82px;margin-left:auto;padding:8px";
+      const updateTotal = () => {
+        const total = requestColorSelections.filter(x => x.check.checked).reduce((sum, x) => sum + Math.max(0, Number(x.qty.value) || 0), 0);
+        const totalInput = $("quantity"); if (totalInput) totalInput.value = String(total || 1);
+      };
+      check.addEventListener("change", () => { qty.disabled = !check.checked; updateTotal(); });
+      qty.addEventListener("input", updateTotal);
+      row.append(check, name, qty);
+      newRequestColors.appendChild(row);
+      requestColorSelections.push({id:Number(color.id),name:color.name,check,qty});
+    }
+    if (!requestColorSelections.length) newRequestColors.textContent = "Não existem cores disponíveis de momento.";
+  } catch (error) {
+    newRequestColors.textContent = "Não foi possível carregar as cores. Atualiza a página e tenta novamente.";
+  }
+}
+loadNewRequestColors();
+
 const deadlineInput = $("deadline");
 
 function todayLocalISO() {
@@ -884,6 +922,10 @@ async function submitForApproval() {
     formData.append("notes", $("customerNotes")?.value.trim() || "");
     formData.append("deadline", deadline);
     formData.append("quantity", quantity);
+    const selectedRequestColors = requestColorSelections.filter(x => x.check.checked).map(x => ({ id:x.id, quantity:Number(x.qty.value) }));
+    if (!selectedRequestColors.length) throw new Error("Seleciona pelo menos uma cor e indica a quantidade.");
+    if (selectedRequestColors.some(x => !Number.isInteger(x.quantity) || x.quantity < 1 || x.quantity > 10000)) throw new Error("Confirma a quantidade de cada cor.");
+    formData.append("selectedColors", JSON.stringify(selectedRequestColors));
 
     const response = await fetch("/api/client/orders", {
       method: "POST",
