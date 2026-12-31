@@ -775,7 +775,24 @@ app.post('/api/client/orders', requireClient, upload.single('referenceImage'), a
       customer.quantity, file.buffer, file.mimetype, file.originalname
     ]);
     await pool.query('INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)', [saved.rows[0].id, saved.rows[0].status]);
-    res.status(201).json({ success: true, orderId: saved.rows[0].id, message: 'Pedido enviado à 3D.Design com sucesso.' });
+    let emailSent = false;
+    try {
+      const emailResult = await callApprovalScript({
+        action: 'new_order',
+        clientId: codeLabel,
+        projectName: customer.projectName,
+        taskId,
+        customer,
+        files: [{ name: file.originalname, mimeType: file.mimetype, base64: file.buffer.toString('base64') }]
+      });
+      emailSent = Boolean(emailResult.success);
+    } catch (emailError) {
+      console.error('Pedido guardado, mas não foi possível enviar o email com a fotografia:', emailError);
+    }
+    res.status(201).json({
+      success: true, orderId: saved.rows[0].id, emailSent,
+      message: emailSent ? 'Pedido enviado à 3D.Design com sucesso.' : 'Pedido guardado, mas a notificação por email não foi confirmada.'
+    });
   } catch (error) {
     console.error('Erro ao receber pedido do cliente:', error);
     res.status(500).json({ error: 'Não foi possível enviar o pedido. Tenta novamente.' });
