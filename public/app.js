@@ -588,8 +588,28 @@ async function loadClientOrders() {
       decisionSelect.innerHTML = '<option value="advance">Quero avançar com este projeto</option><option value="changes">Quero alterar alguma coisa</option><option value="decline">Não pretendo avançar</option>';
       const messageInput = document.createElement("textarea"); messageInput.placeholder = "Mensagem adicional (opcional)..."; messageInput.maxLength = 1500; messageInput.rows = 3; messageInput.style.cssText = "display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:11px;border-radius:8px;background:#17191f;color:#fff;border:1px solid #555";
       const imageLabel = document.createElement("label"); imageLabel.textContent = "Fotografia de referência (opcional)"; imageLabel.style.cssText = "display:block;font-size:13px;margin:8px 0 5px";
-      const imageInput = document.createElement("input"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp"; imageInput.style.cssText = "display:block;width:100%;margin:6px 0 12px;color:#ddd";
-      const updateFields = () => { const changes = decisionSelect.value === "changes"; messageInput.required = changes; messageInput.placeholder = changes ? "Explica o que pretendes alterar (obrigatório)..." : "Mensagem adicional (opcional)..."; imageLabel.hidden = !changes; imageInput.hidden = !changes; if (!changes) imageInput.value = ""; };
+      const imageInput = document.createElement("input"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp"; imageInput.style.cssText = "display:block;width:100%;margin:6px 0 8px;color:#ddd";
+      const imagePreviewWrap = document.createElement("div"); imagePreviewWrap.hidden = true; imagePreviewWrap.style.cssText = "margin:8px 0 12px;padding:10px;border:1px solid #444;border-radius:10px;background:#111318";
+      const imagePreview = document.createElement("img"); imagePreview.alt = "Pré-visualização da fotografia escolhida"; imagePreview.style.cssText = "display:block;width:100%;max-height:280px;object-fit:contain;border-radius:7px";
+      const imagePreviewName = document.createElement("p"); imagePreviewName.style.cssText = "font-size:12px;color:#bbb;margin:8px 0";
+      const removeFeedbackImage = document.createElement("button"); removeFeedbackImage.type = "button"; removeFeedbackImage.textContent = "Remover fotografia"; removeFeedbackImage.style.cssText = "padding:7px 10px;border:1px solid #666;border-radius:7px;background:transparent;color:#eee;cursor:pointer";
+      imagePreviewWrap.append(imagePreview, imagePreviewName, removeFeedbackImage);
+      let feedbackImagePreviewUrl = null;
+      const clearFeedbackImagePreview = () => { if (feedbackImagePreviewUrl) URL.revokeObjectURL(feedbackImagePreviewUrl); feedbackImagePreviewUrl = null; imagePreview.removeAttribute("src"); imagePreviewName.textContent = ""; imagePreviewWrap.hidden = true; };
+      imageInput.addEventListener("change", () => {
+        const file = imageInput.files?.[0];
+        clearFeedbackImagePreview();
+        if (!file) return;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { imageInput.value = ""; feedbackStatus.textContent = "Escolhe uma imagem JPG, PNG ou WEBP."; return; }
+        if (file.size > 20 * 1024 * 1024) { imageInput.value = ""; feedbackStatus.textContent = "A fotografia não pode ultrapassar 20 MB."; return; }
+        feedbackImagePreviewUrl = URL.createObjectURL(file);
+        imagePreview.src = feedbackImagePreviewUrl;
+        imagePreviewName.textContent = file.name;
+        imagePreviewWrap.hidden = false;
+        feedbackStatus.textContent = "Confirma se esta é a fotografia que queres enviar.";
+      });
+      removeFeedbackImage.addEventListener("click", () => { imageInput.value = ""; clearFeedbackImagePreview(); feedbackStatus.textContent = "Fotografia removida. Podes escolher outra."; });
+      const updateFields = () => { const changes = decisionSelect.value === "changes"; messageInput.required = changes; messageInput.placeholder = changes ? "Explica o que pretendes alterar (obrigatório)..." : "Mensagem adicional (opcional)..."; imageLabel.hidden = !changes; imageInput.hidden = !changes; imagePreviewWrap.hidden = !changes || !imageInput.files?.length; if (!changes) { imageInput.value = ""; clearFeedbackImagePreview(); } };
       decisionSelect.addEventListener("change", updateFields); updateFields();
       const sendFeedback = document.createElement("button"); sendFeedback.type = "button"; sendFeedback.textContent = "Enviar resposta à 3D.Design"; sendFeedback.style.cssText = "padding:11px 16px;border:0;border-radius:8px;background:#79c99e;color:#101114;font-weight:700;cursor:pointer";
       const feedbackStatus = document.createElement("p"); feedbackStatus.style.cssText = "font-size:13px;margin:9px 0 0;color:#a7e8b0";
@@ -600,7 +620,7 @@ async function loadClientOrders() {
         try { const response = await fetch("/api/client/orders/" + encodeURIComponent(order.id) + "/feedback", { method:"POST", headers:authHeaders(), body:form }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "Não foi possível enviar a resposta."); feedbackStatus.textContent = "Resposta enviada com sucesso. A 3D.Design já pode consultar a tua decisão."; await loadClientOrders(); }
         catch (error) { feedbackStatus.textContent = error.message; sendFeedback.disabled = false; }
       });
-      feedbackSection.append(colorsHeading, colorsIntro, colorsBox, decisionLabel, decisionSelect, messageInput, imageLabel, imageInput, sendFeedback, feedbackStatus);
+      feedbackSection.append(colorsHeading, colorsIntro, colorsBox, decisionLabel, decisionSelect, messageInput, imageLabel, imageInput, imagePreviewWrap, sendFeedback, feedbackStatus);
       card.appendChild(feedbackSection);
       container.appendChild(card);
     }
